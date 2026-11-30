@@ -1,0 +1,24 @@
+# 機密設定（只提交 .env.example）
+.env
+backend/.env
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Node / 前端
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# 部署憑證
+deploy/certs/
+
+# 編輯器與系統
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

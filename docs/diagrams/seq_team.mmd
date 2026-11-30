@@ -1,0 +1,73 @@
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Noto Sans CJK TC, sans-serif", "fontSize": "15px"}, "sequence": {"mirrorActors": true, "messageAlign": "left", "actorMargin": 40, "wrap": true}}}%%
+sequenceDiagram
+    autonumber
+    actor L as 隊長
+    actor M as 受邀成員
+    participant C as Controller<br/>api/student.py
+    participant BT as DeadlineScanTask<br/>(Celery Beat)
+    participant SC as ScheduleService<br/>(共用)
+    participant EL as EligibilityService<br/>(共用)
+    participant REG as 校務系統<br/>Adapter
+    participant TM as TeamService<br/>(狀態機)
+    participant NT as NotificationService<br/>(共用)
+    participant DB as Repository／<br/>PostgreSQL
+
+    Note over L,DB: 【第一段】隊長發起組隊：POST /api/teams（前端已做人數格式檢查）
+    L->>C: member_student_ids[1..3]
+    rect rgb(255, 246, 220)
+        C->>SC: ensure_phase(year, 組隊發起)
+        SC-->>C: 期程（逾期 403，提示改個人申請）
+        C->>TM: validate_member_list(leader, members)
+        TM-->>C: OK（人數不符／重複／含自己 → 400）
+        C->>EL: lock_students([隊長, 成員…])
+        EL->>DB: SELECT Student … FOR UPDATE（依學號排序）
+        loop 隊長與每位成員
+            C->>EL: free_for_team(sid, year)
+            EL->>DB: 查有效申請、所屬隊伍
+            EL-->>C: None 或 原因
+            C->>EL: enrollment_problem(sid)（僅成員）
+            EL->>REG: get_enrollment(sid)
+            REG-->>EL: 學籍、性別
+            EL-->>C: 資料 或 原因（非在學／性別不同）
+        end
+        alt 任一成員不符
+            C-->>L: 400 標示每個學號與原因（不建立隊伍）
+        else 全部通過
+            C->>TM: create(leader, members, year)
+            TM->>DB: INSERT TeamApplication（待成員確認）<br/>＋ TeamMember×n（待確認）＋ OperationLog
+            C->>NT: team_invited(members, 回覆期限)
+            NT->>DB: INSERT Notification
+            C->>DB: COMMIT
+            C-->>L: 201 隊伍待成員確認
+        end
+    end
+
+    Note over L,DB: 【第二段】成員回覆：POST /api/teams/{id}/reply
+    M->>C: accept = true／false
+    rect rgb(255, 246, 220)
+        C->>SC: ensure_phase(year, 組隊回覆)
+        C->>TM: lock(team_id)
+        TM->>DB: SELECT TeamApplication FOR UPDATE
+        C->>TM: record_reply(team, sid, accept)
+        TM->>DB: UPDATE TeamMember（＋狀態改變時 UPDATE TeamApplication、INSERT OperationLog）
+        TM-->>C: ReplyOutcome(new_status)
+        alt 拒絕 → 已取消
+            C->>NT: team_cancelled(全體)
+        else 全員同意 → 已成立
+            C->>NT: team_formed(全體, 提醒隊長提出住宿申請)
+        else 仍有人未回覆
+            C->>NT: member_replied(隊長)
+        end
+        NT->>DB: INSERT Notification
+        C->>DB: COMMIT
+    end
+    C-->>M: 200 隊伍狀態
+
+    Note over L,DB: 【第三段】回覆期限截止：背景任務重用「同一套」Service，不另寫一份程式
+    BT->>SC: in_phase(year, 組隊回覆截止後)
+    BT->>TM: pending_teams(year)
+    loop 每支待成員確認的隊伍
+        BT->>TM: cancel(team, SYSTEM)（未回覆視為拒絕）
+        BT->>NT: team_cancelled(全體)
+    end
+    BT->>DB: COMMIT

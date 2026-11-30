@@ -1,0 +1,173 @@
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Noto Sans CJK TC, sans-serif", "fontSize": "14px"}}}%%
+erDiagram
+    Student["學生 Student"] {
+        VARCHAR20 student_id PK "學號"
+        VARCHAR50 full_name "姓名"
+        VARCHAR20 department "系所"
+        VARCHAR5 current_year_level "目前年級"
+        VARCHAR50 email UK "電子郵件"
+        VARCHAR5 gender "性別 男/女"
+        VARCHAR5 enrollment_status "學籍 在學/畢業/休學"
+        INT admission_academic_year "入學學年"
+    }
+    TeamApplication["組隊申請 TeamApplication"] {
+        INT team_application_id PK
+        INT academic_year "UK部分 (年度,隊長) WHERE 待成員確認/已成立"
+        VARCHAR20 initiator_student_id FK "隊長學號"
+        VARCHAR10 team_status "待成員確認/已成立/已取消"
+        DATETIME team_submitted_at
+    }
+    TeamMember["組隊成員 TeamMember"] {
+        INT team_application_id PK,FK
+        VARCHAR20 student_id PK,FK "僅受邀成員 1~3 筆"
+        VARCHAR10 participation_decision "待確認/同意/不同意"
+        DATETIME response_time
+    }
+    DormApplication["住宿申請 DormApplication"] {
+        INT application_id PK
+        VARCHAR20 application_student_id FK "申請人 個人或隊長"
+        INT team_application_id FK "NULL=個人申請"
+        INT academic_year "UK部分 (申請人,年度) WHERE 待審核/核准"
+        DATETIME submitted_at
+        VARCHAR10 review_status "待審核/核准/駁回"
+        VARCHAR50 reviewed_by_admin
+        DATETIME reviewed_at
+        VARCHAR100 rejection_reason
+    }
+    LifestylePreference["生活習慣與媒合偏好 LifestylePreference"] {
+        INT questionnaire_id PK
+        INT application_id FK,UK
+        VARCHAR10 bedtime_preference
+        VARCHAR10 ac_usage_preference
+        VARCHAR10 preferred_ac_temperature "原 VARCHAR5 不足"
+        VARCHAR5 snoring
+        VARCHAR10 cleaning_frequency
+        VARCHAR5 noise_tolerance
+        VARCHAR10 wake_up_preference
+        VARCHAR10 matching_priority "興趣為主/生活習慣為主"
+    }
+    Interest["興趣 Interest"] {
+        INT interest_id PK
+        VARCHAR50 interest_name "11 類"
+    }
+    DormInterest["住宿興趣表 DormInterest"] {
+        INT interest_id PK,FK
+        INT application_id PK,FK
+    }
+    DormPreference["住宿志願表 DormPreference"] {
+        INT application_id PK,FK
+        INT preference_rank PK "1/2/3"
+        INT dormitory_id FK "UK (application_id, dormitory_id)"
+    }
+    Dormitory["宿舍 Dormitory"] {
+        INT dormitory_id PK
+        VARCHAR10 dormitory_name UK
+        VARCHAR5 gender_policy "男/女"
+        INT total_floors
+        VARCHAR5 dormitory_status "啟用/停用"
+        VARCHAR50 description
+    }
+    Room["房間 Room"] {
+        INT room_id PK
+        INT dormitory_id FK "UK (dormitory_id, room_number)"
+        VARCHAR5 room_number
+        INT capacity "1/2/4"
+        VARCHAR5 room_status "可用/維修/停用"
+    }
+    Bed["床位 Bed"] {
+        INT bed_id PK
+        INT room_id FK "UK (room_id, bed_number)"
+        INT bed_number
+    }
+    AnnualDeadline["學年度作業期程 AnnualDeadline"] {
+        INT deadline_id PK
+        INT academic_year UK
+        DATETIME team_initiate_deadline
+        DATETIME team_reply_deadline
+        DATETIME application_open_at
+        DATETIME application_deadline
+        DATETIME allocation_confirm_deadline
+    }
+    AlgorithmVersion["演算法版本 AlgorithmVersion"] {
+        INT version_id PK
+        VARCHAR20 version_code UK
+        JSON parameters "計分權重 門檻"
+        INT target_academic_year "適用學年度"
+        VARCHAR50 created_by
+        DATETIME created_at
+        BOOLEAN is_locked "用於正式媒合即鎖定"
+    }
+    MatchingBatch["媒合作業 MatchingBatch (public 與 sim 各一份)"] {
+        INT batch_id PK
+        INT academic_year "UK部分 WHERE 已公布 / WHERE 待執行,執行中,待公布"
+        INT version_id FK
+        JSON params_snapshot "engine 參數 + data_source"
+        VARCHAR10 execution_status "待執行/執行中/待公布/已公布/已作廢/失敗"
+        DATETIME executed_at
+        JSON quality_report
+        TEXT error_log
+        DATETIME published_at
+        VARCHAR50 published_by
+    }
+    MatchingResult["媒合結果 MatchingResult (public 與 sim 各一份)"] {
+        INT result_id PK
+        INT batch_id FK "UK (batch_id, student_id) / (batch_id, bed_id)"
+        VARCHAR20 student_id FK "sim 版不設此外鍵"
+        INT bed_id FK
+        VARCHAR10 allocation_status "待確認/已確認/已放棄"
+        VARCHAR5 satisfaction "滿意/不滿意"
+        VARCHAR200 dissatisfaction_reason
+    }
+    SimDataset["模擬資料集 SimDataset (僅 sim schema, 新增)"] {
+        INT dataset_id PK
+        VARCHAR50 name
+        VARCHAR10 source "均勻分布/歷年分布"
+        INT reference_year "歷年分布的參考學年度"
+        JSON generator_params "人數 組隊比例 seed 等"
+        INT seed
+        INT student_count
+        INT unit_count
+        JSON units "模擬學生與問卷 志願"
+        VARCHAR50 created_by
+        DATETIME created_at
+    }
+    OperationLog["操作紀錄 OperationLog (只可新增)"] {
+        INT log_id PK
+        INT academic_year
+        VARCHAR50 operator_id
+        VARCHAR10 operator_role "學生/宿舍管理員/開發者/系統"
+        VARCHAR20 operation_type
+        VARCHAR20 target_type
+        VARCHAR20 target_id
+        VARCHAR10 result_status "成功/失敗"
+        DATETIME created_at
+    }
+    Notification["站內通知 Notification"] {
+        INT notification_id PK
+        VARCHAR20 student_id FK
+        VARCHAR20 notification_type
+        VARCHAR50 title
+        VARCHAR200 content
+        VARCHAR100 link_url
+        BOOLEAN is_read
+        DATETIME created_at
+    }
+
+    Student ||--o{ TeamApplication : "發起(隊長)"
+    TeamApplication ||--|{ TeamMember : "邀請"
+    Student ||--o{ TeamMember : "受邀"
+    Student ||--o{ DormApplication : "提出"
+    TeamApplication |o--o{ DormApplication : "代表全隊"
+    DormApplication ||--|| LifestylePreference : "填寫"
+    DormApplication ||--|{ DormInterest : "勾選"
+    Interest ||--o{ DormInterest : "被勾選"
+    DormApplication ||--|{ DormPreference : "排序3志願"
+    Dormitory ||--o{ DormPreference : "被選為志願"
+    Dormitory ||--o{ Room : "包含"
+    Room ||--|{ Bed : "包含"
+    AlgorithmVersion ||--o{ MatchingBatch : "採用"
+    MatchingBatch ||--o{ MatchingResult : "產生"
+    Bed ||--o{ MatchingResult : "分配"
+    Student ||--o{ MatchingResult : "被分配"
+    SimDataset |o--o{ MatchingBatch : "測試媒合資料來源(params_snapshot)"
+    Student ||--o{ Notification : "接收"

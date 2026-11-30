@@ -1,0 +1,57 @@
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Noto Sans CJK TC, sans-serif", "fontSize": "15px"}, "sequence": {"mirrorActors": true, "messageAlign": "left", "actorMargin": 40, "wrap": true}}}%%
+sequenceDiagram
+    autonumber
+    actor U as 申請人<br/>(個人／隊長)
+    participant FE as 前端<br/>ApplyPage.tsx
+    participant C as Controller<br/>api/student.py
+    participant SC as ScheduleService<br/>(共用)
+    participant EL as EligibilityService<br/>(共用)
+    participant AP as ApplicationService
+    participant TM as TeamService
+    participant NT as NotificationService<br/>(共用)
+    participant DB as Repository／<br/>PostgreSQL
+
+    Note over U,DB: 【第一段】載入申請資格（JWT 與角色已由 Middleware 檢查）
+    U->>FE: 進入住宿申請頁
+    FE->>C: GET /api/applications/eligibility
+    C->>SC: ensure_phase(year, 住宿申請)
+    SC->>DB: 讀取 AnnualDeadline
+    SC-->>C: 期程（不在期間則拋 403）
+    C->>EL: applicant_role(student_id, year)
+    EL->>DB: 查有效申請、所屬隊伍
+    EL-->>C: ('個人', None) 或 ('組隊', team)<br/>已有申請 409／隊伍待確認 409／非隊長 403
+    C->>AP: dorm_options(gender)
+    AP->>DB: 同性別且啟用中的宿舍
+    AP-->>C: 宿舍選項
+    C-->>FE: 200 申請類型、宿舍選項、隱私告知
+    FE-->>U: 顯示告知與步驟式表單
+
+    Note over U,DB: 【第二段】送出申請：Controller 依序呼叫下列 Service，全部在同一個 Unit of Work 交易中
+    U->>FE: 排序 3 志願、7 題生活習慣、興趣、媒合偏好 → 送出
+    FE->>C: POST /api/applications（Pydantic 格式檢查，不合格 422）
+    rect rgb(255, 246, 220)
+        C->>SC: ensure_phase(year, 住宿申請)
+        SC-->>C: OK
+        C->>EL: lock_students([student_id])
+        EL->>DB: SELECT … FOR UPDATE（每位學生的互斥鎖）
+        C->>EL: applicant_role(student_id, year)（再次檢查）
+        EL-->>C: ('個人', None) 或 ('組隊', team)
+        opt 組隊申請
+            C->>TM: lock(team_id)
+            TM->>DB: SELECT TeamApplication FOR UPDATE
+            TM-->>C: team（須為「已成立」）
+        end
+        C->>AP: validate_form(body, gender)
+        AP-->>C: OK（志願重複、選項不合法 → 400 並標示欄位）
+        C->>AP: create(student_id, team_id, year, body)
+        AP->>DB: INSERT DormApplication（待審核）<br/>＋ LifestylePreference ＋ 3×DormPreference ＋ DormInterest
+        DB-->>AP: OK（違反部分唯一索引 → 409）
+        AP-->>C: application
+        opt 組隊申請
+            C->>NT: application_submitted(全體成員)
+            NT->>DB: INSERT Notification
+        end
+        C->>DB: COMMIT（任一步驟失敗 → 整批 ROLLBACK）
+    end
+    C-->>FE: 201 Created（申請內容）
+    FE-->>U: 申請已送出，狀態「待審核」，內容不可修改
