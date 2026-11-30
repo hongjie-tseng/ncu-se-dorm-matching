@@ -179,6 +179,26 @@ docker compose exec -T db psql -U dorm dorm < backup_2026-12-15.sql            #
 
 校外要連線或需要 HTTPS 時，建議在前面再加一層反向代理（例如 Caddy 會自動申請憑證），或把憑證放進 `deploy/certs/` 並在 `deploy/nginx.conf` 加上 `listen 443 ssl` 區塊。Demo 用校內網路 HTTP 即可。
 
+### 8.（選用）用自己的網域：Cloudflare Tunnel
+
+不用開防火牆、不用固定 IP，也不需要在主機上安裝 cloudflared（以容器執行）。HTTPS 由 Cloudflare 自動處理。
+
+1. 到 Cloudflare 的 **Zero Trust → Networks → Tunnels → Create a tunnel**，類型選 **Cloudflared**，取個名字（例如 `i3-dorm`）。
+2. 安裝說明頁面的指令裡有一長串 `--token eyJ...`，**複製 `eyJ` 開頭的那串**（不用照它的指令安裝）。
+3. 下一步 **Public Hostname**：Subdomain 填 `dorm`、Domain 選你的網域；Service 的 Type 選 `HTTP`、URL 填 `web:80`。
+4. 在主機的專案根目錄 `.env` 加上：
+   ```
+   CLOUDFLARE_TUNNEL_TOKEN=eyJ...（剛剛複製的 token）
+   SHOW_DEMO_ACCOUNTS=false        # 公開到網路上，建議隱藏登入頁的 Demo 帳號
+   ```
+   並把 `backend/.env` 的 `MOCK_ADMIN_PASSWORD`、`MOCK_DEV_PASSWORD` 改成別人猜不到的密碼。
+5. 啟動：
+   ```bash
+   docker compose --profile tunnel up -d --build
+   docker compose logs tunnel | tail          # 看到 Registered tunnel connection 就成功了
+   ```
+   之後打開 `https://dorm.<你的網域>` 即可。往後執行 `docker compose` 指令時都要加 `--profile tunnel`，否則 tunnel 不會一起更新。
+
 ## 五、常見問題
 
 | 狀況 | 處理 |

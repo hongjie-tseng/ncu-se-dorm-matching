@@ -7,6 +7,8 @@ import { ErrorBox, Icon } from "../components/ui";
 import { ROLE_HOME } from "../constants";
 
 // Demo 測試帳號（模擬 Portal 的帳密，見 backend/.env 的 MOCK_*_PASSWORD）
+// 公開部署時可在根目錄 .env 設 SHOW_DEMO_ACCOUNTS=false，打包時就不會顯示
+const SHOW_DEMO = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS !== "false";
 const DEMO = [
   { label: "學生", account: "115000001", password: "student123", icon: "user" },
   { label: "宿舍管理員", account: "admin", password: "admin123", icon: "building" },
@@ -94,16 +96,18 @@ export default function LoginPage() {
             僅限在學學生登入。已畢業或休學的學號將無法使用本系統。
           </p>
 
-          <div className="role-pick" style={{ marginTop: 18 }}>
-            <div className="small muted">Demo 測試帳號（點一下自動填入）</div>
-            {DEMO.map((d) => (
-              <button type="button" key={d.account} className={`role-opt ${account === d.account ? "on" : ""}`}
-                onClick={() => { setAccount(d.account); setPassword(d.password); setError(null); }}>
-                <span className="ri" style={{ background: "var(--primary-50)", color: "var(--primary)" }}><Icon name={d.icon} /></span>
-                <span><b>{d.label}</b><small>{d.account} ／ {d.password}</small></span>
-              </button>
-            ))}
-          </div>
+          {SHOW_DEMO && (
+            <div className="role-pick" style={{ marginTop: 18 }}>
+              <div className="small muted">Demo 測試帳號（點一下自動填入）</div>
+              {DEMO.map((d) => (
+                <button type="button" key={d.account} className={`role-opt ${account === d.account ? "on" : ""}`}
+                  onClick={() => { setAccount(d.account); setPassword(d.password); setError(null); }}>
+                  <span className="ri" style={{ background: "var(--primary-50)", color: "var(--primary)" }}><Icon name={d.icon} /></span>
+                  <span><b>{d.label}</b><small>{d.account} ／ {d.password}</small></span>
+                </button>
+              ))}
+            </div>
+          )}
         </form>
       </section>
     </div>
