@@ -181,23 +181,28 @@ docker compose exec -T db psql -U dorm dorm < backup_2026-12-15.sql            #
 
 ### 8.（選用）用自己的網域：Cloudflare Tunnel
 
-不用開防火牆、不用固定 IP，也不需要在主機上安裝 cloudflared（以容器執行）。HTTPS 由 Cloudflare 自動處理。
+不用開防火牆、不用固定 IP，HTTPS 由 Cloudflare 自動處理。cloudflared 以**獨立容器**跑在主機上（不屬於本專案），
+一條 tunnel 可以同時服務主機上的多個系統，任何一個系統重建都不會中斷 tunnel。
 
-1. 到 Cloudflare 的 **Zero Trust → Networks → Tunnels → Create a tunnel**，類型選 **Cloudflared**，取個名字（例如 `i3-dorm`）。
-2. 安裝說明頁面的指令裡有一長串 `--token eyJ...`，**複製 `eyJ` 開頭的那串**（不用照它的指令安裝）。
-3. 下一步 **Public Hostname**：Subdomain 填 `dorm`、Domain 選你的網域；Service 的 Type 選 `HTTP`、URL 填 `web:80`。
-4. 在主機的專案根目錄 `.env` 加上：
+1. Cloudflare 的 **Zero Trust → Networks → Tunnels → Create a tunnel**，類型選 **Cloudflared**，名稱用主機名稱（例如 `i3`）。
+2. 安裝說明頁的指令裡有 `--token eyJ...`，**複製 `eyJ` 開頭的那串**（不用照它的指令安裝）。
+3. **Public Hostname**：Subdomain `dorm`、Domain 選你的網域、Service Type `HTTP`、URL `localhost:80`。
+4. 在主機上建立 `~/cloudflared/docker-compose.yml`：
+   ```yaml
+   services:
+     cloudflared:
+       image: cloudflare/cloudflared:latest
+       restart: unless-stopped
+       network_mode: host          # 用主機網路，才能連到 localhost 上的各個服務
+       command: tunnel --no-autoupdate run
+       env_file: .env
    ```
-   CLOUDFLARE_TUNNEL_TOKEN=eyJ...（剛剛複製的 token）
-   SHOW_DEMO_ACCOUNTS=false        # 公開到網路上，建議隱藏登入頁的 Demo 帳號
-   ```
-   並把 `backend/.env` 的 `MOCK_ADMIN_PASSWORD`、`MOCK_DEV_PASSWORD` 改成別人猜不到的密碼。
-5. 啟動：
-   ```bash
-   docker compose --profile tunnel up -d --build
-   docker compose logs tunnel | tail          # 看到 Registered tunnel connection 就成功了
-   ```
-   之後打開 `https://dorm.<你的網域>` 即可。往後執行 `docker compose` 指令時都要加 `--profile tunnel`，否則 tunnel 不會一起更新。
+   同一個資料夾的 `.env` 寫入 `TUNNEL_TOKEN=eyJ...`（`chmod 600 .env`），然後 `cd ~/cloudflared && docker compose up -d`。
+   `docker compose logs` 看到 `Registered tunnel connection` 就成功了。
+5. 公開到網路上時，建議在本專案根目錄 `.env` 設 `SHOW_DEMO_ACCOUNTS=false`（登入頁不顯示 Demo 帳號），
+   並把 `backend/.env` 的 `MOCK_ADMIN_PASSWORD`、`MOCK_DEV_PASSWORD` 改成別人猜不到的密碼，再 `docker compose up -d --build`。
+
+之後同一台主機要再放其他系統，只要讓它用另一個埠跑起來，再到 Cloudflare 後台多加一筆 Public Hostname 指向 `localhost:<埠>`。
 
 ## 五、常見問題
 

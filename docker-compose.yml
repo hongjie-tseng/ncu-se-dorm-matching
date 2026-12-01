@@ -54,15 +54,7 @@ services:
     restart: unless-stopped
     depends_on: [api]
     ports: ["${WEB_PORT:-80}:80"]
-
-  tunnel:                     # 選用：Cloudflare Tunnel，讓網域連到這台主機（docker compose --profile tunnel up -d）
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    depends_on: [web]
-    profiles: ["tunnel"]
+    # 對外網址由主機上獨立的 Cloudflare Tunnel 轉到這個埠（見 README「用自己的網域」）
 
 volumes:
   pgdata:
