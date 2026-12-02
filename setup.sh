@@ -25,7 +25,8 @@ if [ ! -f .env ]; then
   echo "已建立 .env（網站連接埠 $port）"
 fi
 if [ ! -f backend/.env ]; then
-  secret=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48)
+  # 用 od 讀固定長度（tr | head 的寫法在 pipefail 下會因 SIGPIPE 中斷腳本）
+  secret=$(od -An -N36 -tx1 /dev/urandom | tr -d ' \n')
   sed "s|^JWT_SECRET=.*|JWT_SECRET=$secret|" backend/.env.example > backend/.env
   echo "已建立 backend/.env"
 fi
