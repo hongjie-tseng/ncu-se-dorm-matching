@@ -8,7 +8,8 @@
 - **背景工作**：Redis + Celery Worker／Beat（正式／測試媒合、期限掃描）
 - **入口**：Nginx（託管前端、轉發 `/api`）
 
-程式與文件的對照、媒合引擎做法、文件需要修正的地方，見 [docs/實作說明.md](docs/實作說明.md)。
+- **組員在自己電腦開發、寫測試：看 [DEVELOPMENT.md](DEVELOPMENT.md)（一鍵安裝 `setup.ps1`／`setup.sh`）**
+- 程式與文件的對照、媒合引擎做法、文件需要修正的地方：[docs/實作說明.md](docs/實作說明.md)
 
 ---
 
@@ -28,6 +29,8 @@
 ```
 
 ## 二、本機執行（Windows／Mac 用 Docker Desktop）
+
+> 開發用最快的方式是執行 `setup.ps1`（Windows）或 `setup.sh`，詳見 [DEVELOPMENT.md](DEVELOPMENT.md)。以下是手動步驟。
 
 需要：Docker Desktop。第一次：
 

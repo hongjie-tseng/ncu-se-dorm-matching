@@ -1,11 +1,13 @@
 # AGENTS.md：給 AI coding agent 的規則
 
 「校園宿舍適性配對與室友媒合系統」（軟體工程期末專案）。回覆使用者請用**繁體中文**。
-執行方式見 `README.md`；程式與文件對照、引擎做法、文件矛盾見 `docs/實作說明.md`。
+本機開發與寫測試見 `DEVELOPMENT.md`；部署見 `README.md`；程式與文件對照、引擎做法、文件矛盾見 `docs/實作說明.md`。
 
 ## 指令
 
 ```bash
+powershell -ExecutionPolicy Bypass -File setup.ps1             # 本機一鍵安裝（Mac／Linux／Git Bash：bash setup.sh）
+docker compose exec api pytest -q                              # 全部測試（單元＋整合；整合測試用獨立的 dorm_test 資料庫）
 docker compose up -d --build                                   # 全部服務；網站 http://localhost
 docker compose up -d --build api worker beat                   # 改了後端後重建
 docker compose run --rm api python -m scripts.init_db --reset  # 清空資料庫並建表
@@ -33,7 +35,8 @@ cd frontend && npm run build                                   # 前端型別檢
 ## 已知陷阱
 
 - `celery==5.4.*` 必須搭配 `kombu==5.4.*`，否則 worker 啟動失敗。
-- 後端程式碼是 build 進 image 的：改了 `backend/` 要 `docker compose up -d --build api worker beat` 才會生效。
+- 開發模式（根目錄 `.env` 有 `COMPOSE_FILE=...docker-compose.dev.yml`）下 `backend/` 直接掛進容器，存檔即生效；worker 用到的程式改完要 `docker compose restart worker beat`。沒有開發模式時（例如伺服器），改了 `backend/` 要 `docker compose up -d --build`。
+- 新的整合測試放 `backend/tests/integration/`，使用 `conftest.py` 的 fixture（`as_student`、`as_admin`、`set_schedule`…），docstring 第一行寫 `TC_<模組>.0-<n> <名稱>`。
 - Windows 上用 curl 送中文 JSON 會亂碼（後端回 `There was an error parsing the body`），改用 `--data-binary @utf8檔案`、`/docs` 或 Python。
 - `GET /api/dev/batches` 預設只列正式批次，測試批次要加 `?mode=test`；正式與測試的 `batch_id` 各自編號。
 - `seed_demo --scenario matching` 才能直接執行正式媒合；預設情境是申請期間。

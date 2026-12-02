@@ -16,6 +16,8 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     task_routes={"app.tasks.matching_task.*": {"queue": "matching"}},
+    task_always_eager=get_settings().celery_task_always_eager,   # 整合測試時同步執行
+    task_eager_propagates=True,
     timezone="Asia/Taipei",
     beat_schedule={
         # 每 10 分鐘掃描一次逾期與提醒（Beat 只派發，不自行執行）

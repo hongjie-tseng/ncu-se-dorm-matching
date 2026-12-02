@@ -9,6 +9,8 @@ class Settings(BaseSettings):
     app_name: str = "校園宿舍適性配對與室友媒合系統"
     database_url: str = "postgresql+psycopg://dorm:dorm@localhost:5432/dorm"
     redis_url: str = "redis://localhost:6379/0"
+    # true = Celery 任務在同一個程序內同步執行（整合測試用；正式環境保持 false，交給 Worker 背景執行）
+    celery_task_always_eager: bool = False
 
     jwt_secret: str = "change-me"
     jwt_algorithm: str = "HS256"

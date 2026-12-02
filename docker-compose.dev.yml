@@ -1,0 +1,17 @@
+# 本機開發模式（setup 腳本會在根目錄 .env 設定 COMPOSE_FILE，讓 docker compose 自動套用這個檔案）
+# - 後端程式碼直接掛進容器：改 backend/ 的程式或測試，存檔就生效，不用重建 image
+# - api 自動重新載入；worker／beat 改了程式要 docker compose restart worker beat
+# - 資料庫開放本機 5432 埠，方便用 DBeaver、pgAdmin 等工具查看（帳號 dorm，密碼見根目錄 .env）
+# 伺服器（例如 i3）不要使用這個檔案。
+services:
+  api:
+    volumes: ["./backend:/srv"]
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"    # Windows／Mac 掛載的資料夾需要輪詢才偵測得到檔案變更
+  worker:
+    volumes: ["./backend:/srv"]
+  beat:
+    volumes: ["./backend:/srv"]
+  db:
+    ports: ["127.0.0.1:5432:5432"]
