@@ -55,7 +55,7 @@ const STATUS_COLOR: Record<string, string> = {
   待成員確認: "amber", 已成立: "green", 已取消: "gray",
   待確認: "amber", 同意: "green", 不同意: "red",
   已確認: "green", 已放棄: "gray",
-  待執行: "gray", 執行中: "purple", 待公布: "coral", 已公布: "green", 已作廢: "gray", 失敗: "red",
+  待執行: "gray", 執行中: "purple", 待公布: "coral", 已公布: "green", 已作廢: "gray", 失敗: "red", 目前: "purple",
   個人: "teal", 組隊: "purple",
 };
 export function StatusTag({ s }: { s: string }) {

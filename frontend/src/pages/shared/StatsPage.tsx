@@ -1,26 +1,33 @@
 // 8.4 滿意度統計（宿舍管理員與開發者共用）
-// 串接：GET /stats/satisfaction?year= → { published, counts, satisfied_rate, by_priority, dissatisfaction_reasons, quality_report }
+// 串接：GET /stats/satisfaction?year= → { published, participants, counts, by_status, satisfied_rate, by_priority, dissatisfaction_reasons, quality_report }
+// 參與學生 = 正式批次所有分配到床位的學生（已確認、已放棄、逾期）；未填寫 = 參與學生 − 已填寫
+// 管理員：年度跟著左下角的學年度切換；開發者：在本頁選年度
 import { useState } from "react";
 import { auth, qs } from "../../api";
 import { Kpi, Ring } from "../../components/report";
 import { Icon, Loading, PageHead, pct } from "../../components/ui";
 import { useApi } from "../../hooks";
 import type { SatisfactionStats } from "../../types";
+import { useYear } from "../../year";
 
 // 類別色：滿意 = 主色、不滿意 = 珊瑚、未填寫 = 灰（珊瑚對比較低，因此一律附數字與表格）
-const C = { 滿意: "#5b4bdb", 不滿意: "#ff7a59", 未填寫: "#d9d7e4" } as const;
+const C = { 滿意: "#1d5fb8", 不滿意: "#f2a516", 未填寫: "#d5dde8" } as const;
 type K = keyof typeof C;
 const cnt = (c: Record<string, number> | undefined, k: string) => c?.[k] ?? 0;
 
 export default function StatsPage() {
   const thisYear = auth.user()?.academic_year ?? 115;
-  const years = [thisYear, thisYear - 1, thisYear - 2];
-  const [year, setYear] = useState(thisYear);
+  const Y = useYear();
+  const isAdmin = auth.user()?.role === "宿舍管理員";
+  const [devYear, setDevYear] = useState(thisYear);
+  const year = isAdmin ? Y.year : devYear;
+  const setYear = isAdmin ? Y.setYear : setDevYear;
+  const years = isAdmin ? Y.years.map((y) => y.academic_year) : [thisYear, thisYear - 1, thisYear - 2];
   const cur = useApi<SatisfactionStats>(`/stats/satisfaction${qs({ year })}`);
   const prevQ = useApi<SatisfactionStats>(`/stats/satisfaction${qs({ year: year - 1 })}`);
 
   const head = (
-    <PageHead title="滿意度統計" desc="僅統計已確認床位的學生；滿意率 = 滿意 ÷（滿意＋不滿意）"
+    <PageHead title="滿意度統計" desc="統計正式批次所有分配學生（已確認、已放棄、逾期）；未填寫 = 參與學生 − 已填寫；滿意率 = 滿意 ÷（滿意＋不滿意）"
       right={<select className="select" style={{ width: "auto" }} value={year} onChange={(e) => setYear(+e.target.value)} aria-label="學年度">
         {years.map((y) => <option key={y} value={y}>{y} 學年度</option>)}
       </select>} />
@@ -31,7 +38,7 @@ export default function StatsPage() {
     return <>{head}<div className="card empty"><div className="em-icon"><Icon name="chart" size={28} /></div>{year} 學年度尚未公布正式媒合結果，沒有滿意度資料。</div></>;
   }
   const prev = prevQ.data?.published ? prevQ.data : null;
-  const total = (Object.keys(C) as K[]).reduce((a, k) => a + cnt(s.counts, k), 0);
+  const total = s.participants ?? (Object.keys(C) as K[]).reduce((a, k) => a + cnt(s.counts, k), 0);
   const answered = cnt(s.counts, "滿意") + cnt(s.counts, "不滿意");
   const diff = prev && s.satisfied_rate != null && prev.satisfied_rate != null ? (s.satisfied_rate - prev.satisfied_rate) * 100 : null;
   const share = (n: number) => (total ? (n / total) * 100 : 0);
@@ -50,8 +57,8 @@ export default function StatsPage() {
 
       <div className="grid c2">
         <div className="card">
-          <div className="card-title">填答分布 <span className="sub">共 {total.toLocaleString()} 位已確認床位</span></div>
-          {total === 0 ? <div className="small muted">目前還沒有學生確認床位。</div> : (
+          <div className="card-title">填答分布 <span className="sub">參與學生 {total.toLocaleString()} 人{s.by_status ? `（已確認 ${cnt(s.by_status, "已確認")}、已放棄 ${cnt(s.by_status, "已放棄")}、待確認 ${cnt(s.by_status, "待確認")}）` : ""}</span></div>
+          {total === 0 ? <div className="small muted">此批次沒有分配到床位的學生。</div> : (
             <>
               <div className="stack-bar">
                 {(Object.keys(C) as K[]).map((k) => (

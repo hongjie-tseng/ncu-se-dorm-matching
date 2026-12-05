@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     # 期限提醒提前多久（小時）
     reminder_hours_before: int = 24
 
+    # 通知與錯誤訊息中的時間以此時區顯示（資料庫一律存 UTC）。台灣無日光節約時間，固定 UTC+8
+    display_utc_offset_hours: int = 8
+
 
 @lru_cache
 def get_settings() -> Settings:

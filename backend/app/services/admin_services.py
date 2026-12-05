@@ -6,7 +6,7 @@ from collections import Counter
 from sqlalchemy.orm import Session
 
 from app.core.enums import DormStatus, Gender, OperationType, ReviewStatus, Role, RoomStatus
-from app.core.errors import BusinessError, Conflict, NotFound
+from app.core.errors import BusinessError, Conflict, Forbidden, NotFound
 from app.models import Bed, DormApplication, Dormitory, Room
 from app.repositories.core import (
     ApplicationRepository,
@@ -15,7 +15,8 @@ from app.repositories.core import (
     MatchingResultRepository,
     TeamRepository,
 )
-from app.services.common import OperationLogService, now
+from app.services.common import SYSTEM_OPERATOR, OperationLogService, now
+from app.services.schedule_service import Phase, ScheduleService
 
 MIN_ACTIVE_DORMS_PER_GENDER = 3
 
@@ -67,19 +68,37 @@ class DormitoryService:
             self.db.add(Bed(room_id=room.room_id, bed_number=n))
         return room
 
-    def update_room_status(self, room_id: int, status: str):
+    def occupied_of(self, room_id: int, year: int) -> int:
+        """該學年度已公布結果中，此房間入住（未放棄）的人數。"""
+        b = self.batches.published(year)
+        return self.repo.room_occupancy(b.batch_id if b else None, room_id=room_id).get(room_id, 0)
+
+    def update_room_status(self, room_id: int, status: str, year: int):
         if status not in {s.value for s in RoomStatus}:
             raise BusinessError("INVALID_STATUS", "房間狀態只能是可用／維修／停用")
         room = self.repo.get_room(room_id)
         if room is None:
             raise NotFound("NOT_FOUND", "查無房間")
+        if status != RoomStatus.AVAILABLE.value and room.room_status != status:
+            # 房間有學生入住（已公布），或待公布批次已把學生分到這間，就不能改成維修／停用
+            n = self.occupied_of(room_id, year)
+            pending = self.batches.in_progress(year)
+            n_pending = self.repo.room_occupancy(pending.batch_id if pending else None, room_id=room_id).get(room_id, 0)
+            if n or n_pending:
+                raise Conflict("ROOM_OCCUPIED", f"此房間目前有 {n or n_pending} 位學生，不能改為「{status}」",
+                               "請先處理房內學生的床位（確認期限截止且學生放棄後）再變更。")
         room.room_status = status
         return room
 
-    def list_rooms(self, dormitory_id: int):
+    def list_rooms(self, dormitory_id: int, year: int) -> list[dict]:
+        """房間＋衍生的入住人數（以該學年度已公布結果中未放棄者計）。"""
         if self.repo.get(dormitory_id) is None:
             raise NotFound("NOT_FOUND", "查無宿舍")
-        return self.repo.list_rooms(dormitory_id)
+        b = self.batches.published(year)
+        occ = self.repo.room_occupancy(b.batch_id if b else None, dormitory_id=dormitory_id)
+        return [{"room_id": r.room_id, "dormitory_id": r.dormitory_id, "room_number": r.room_number,
+                 "capacity": r.capacity, "room_status": r.room_status, "floor": r.floor,
+                 "occupied": occ.get(r.room_id, 0)} for r in self.repo.list_rooms(dormitory_id)]
 
     def get_bed_usage(self, year: int):
         b = self.batches.published(year)
@@ -90,6 +109,7 @@ class ReviewService:
     def __init__(self, db: Session):
         self.apps = ApplicationRepository(db)
         self.teams = TeamRepository(db)
+        self.schedule = ScheduleService(db)
         self.oplog = OperationLogService(db)
 
     def search(self, year: int, status: str | None, kind: str | None):
@@ -101,6 +121,10 @@ class ReviewService:
             raise NotFound("NOT_FOUND", "查無此申請")
         if app.review_status != ReviewStatus.PENDING.value:
             raise Conflict("ALREADY_REVIEWED", f"此申請已「{app.review_status}」")
+        # 審核須在住宿申請截止前完成；截止時仍待審核的申請由系統自動核准（auto_approve_pending）
+        if self.schedule.in_phase(app.academic_year, Phase.AFTER_APPLICATION):
+            raise Forbidden("REVIEW_CLOSED", "住宿申請期限已截止，不能再審核",
+                            "截止時仍待審核的申請已由系統自動核准。")
         if not approve and not (reason and reason.strip()):
             raise BusinessError("REASON_REQUIRED", "駁回時須填寫原因")
         app.review_status = (ReviewStatus.APPROVED if approve else ReviewStatus.REJECTED).value
@@ -109,6 +133,18 @@ class ReviewService:
         self.oplog.record(year=app.academic_year, operator_id=admin_id, operator_role=Role.ADMIN.value,
                           op_type=OperationType.REVIEW, target_type="DormApplication", target_id=app.application_id)
         return app
+
+    def auto_approve_pending(self, year: int) -> list[DormApplication]:
+        """住宿申請截止時，把仍「待審核」的申請一律核准（維護學生權益），由系統角色寫入操作紀錄。"""
+        out = []
+        for app in self.apps.lock_pending(year):
+            app.review_status = ReviewStatus.APPROVED.value
+            app.reviewed_by_admin, app.reviewed_at, app.rejection_reason = SYSTEM_OPERATOR, now(), None
+            self.oplog.record(year=year, operator_id=SYSTEM_OPERATOR, operator_role=Role.SYSTEM.value,
+                              op_type=OperationType.REVIEW, target_type="DormApplication",
+                              target_id=app.application_id)
+            out.append(app)
+        return out
 
     def people_of(self, app: DormApplication) -> list[str]:
         """申請代表的所有學生（組隊時含全體成員）。"""

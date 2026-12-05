@@ -1,10 +1,11 @@
 // 3.1 發起組隊 / 3.2 回覆組隊邀請
-// 串接：GET /teams/mine、POST /teams {member_student_ids}、POST /teams/{id}/reply {accept}、GET /meta/schedule
+// 串接：GET /teams/mine、GET /teams/candidates/{學號}（加入時立即查姓名、系所、年級與資格）、
+//       POST /teams {member_student_ids}、POST /teams/{id}/reply {accept}、GET /meta/schedule
 import { ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, auth, post } from "../../api";
 import { Callout, ErrorBox, fmt, Icon, Loading, Modal, PageHead, StatusTag, useToast } from "../../components/ui";
-import type { Schedule, Team } from "../../types";
+import type { Candidate, Schedule, Team } from "../../types";
 
 export default function TeamPage() {
   const me = auth.user()!;
@@ -14,8 +15,9 @@ export default function TeamPage() {
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [loadErr, setLoadErr] = useState<ApiError | null>(null);
   const [tab, setTab] = useState<"mine" | "invite">("mine");
-  const [ids, setIds] = useState<string[]>([]);
+  const [ids, setIds] = useState<Candidate[]>([]);
   const [input, setInput] = useState("");
+  const [looking, setLooking] = useState(false);
   const [confirm, setConfirm] = useState<null | { id: number; accept: boolean }>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -37,17 +39,21 @@ export default function TeamPage() {
   const isLeader = team?.leader === me.user_id;
   const canInitiate = schedule ? Date.now() <= +new Date(schedule.team_initiate_deadline) : false;
 
-  const addId = () => {
+  const addId = async () => {
     const v = input.trim().toUpperCase();
     if (!/^[A-Z0-9]\d{8}$/.test(v)) return toast("請輸入 9 碼學號", "warn");
     if (v === me.user_id) return toast("不需要輸入自己的學號", "warn");
-    if (ids.includes(v) || ids.length >= 3) return;
-    setIds([...ids, v]); setInput("");
+    if (ids.some((c) => c.student_id === v) || ids.length >= 3) return;
+    setLooking(true); setError(null);
+    try {   // 立即查出同學姓名、系所、年級；不符資格（性別不同、已有申請或隊伍…）直接顯示原因
+      const c = await api<Candidate>(`/teams/candidates/${encodeURIComponent(v)}`);
+      setIds((l) => [...l, c]); setInput("");
+    } catch (e) { setError(e as ApiError); } finally { setLooking(false); }
   };
   const create = async () => {
     setBusy(true); setError(null);
     try {
-      await post("/teams", { member_student_ids: ids });
+      await post("/teams", { member_student_ids: ids.map((c) => c.student_id) });
       setIds([]); toast("已送出組隊邀請"); load();
     } catch (e) { setError(e as ApiError); } finally { setBusy(false); }
   };
@@ -88,10 +94,11 @@ export default function TeamPage() {
             <div className="progress" style={{ marginBottom: 20 }}><span style={{ width: `${(accepted / team.members.length) * 100}%` }} /></div>
 
             <div className="stack">
-              <Member name={team.leader_name ?? team.leader} id={team.leader}
+              <Member name={team.leader_name ?? team.leader} id={withBrief(team.leader, team.leader_brief)}
                 right={<span className="tag purple">隊長{isLeader ? "（你）" : ""}</span>} />
               {team.members.map((m) => (
-                <Member key={m.student_id} name={`${m.name ?? m.student_id}${m.student_id === me.user_id ? "（你）" : ""}`} id={m.student_id} right={<StatusTag s={m.decision} />} />
+                <Member key={m.student_id} name={`${m.name ?? m.student_id}${m.student_id === me.user_id ? "（你）" : ""}`}
+                  id={withBrief(m.student_id, m.brief)} right={<StatusTag s={m.decision} />} />
               ))}
             </div>
             {team.team_status === "已成立" && (
@@ -126,14 +133,17 @@ export default function TeamPage() {
             {!canInitiate && <div style={{ marginBottom: 14 }}><Callout kind="warn">目前不在組隊發起期間{schedule ? `（截止於 ${fmt(schedule.team_initiate_deadline)}）` : ""}。</Callout></div>}
             <div className="row" style={{ flexWrap: "nowrap" }}>
               <input className="input" placeholder="輸入同學學號，例如 115000003" value={input} maxLength={9}
-                onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addId()} disabled={ids.length >= 3 || !canInitiate} />
-              <button className="btn btn-ghost" onClick={addId} disabled={ids.length >= 3 || !canInitiate}><Icon name="plus" size={18} />加入</button>
+                onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !looking && addId()} disabled={ids.length >= 3 || !canInitiate} />
+              <button className="btn btn-ghost" onClick={addId} disabled={ids.length >= 3 || !canInitiate || looking}><Icon name="plus" size={18} />{looking ? "查詢中…" : "加入"}</button>
             </div>
             <div className="stack" style={{ marginTop: 16 }}>
-              <Member name={`${me.name}（你）`} id={me.user_id} right={<span className="tag purple">隊長</span>} />
-              {ids.map((id) => (
-                <Member key={id} name="待邀請" id={id}
-                  right={<button className="btn btn-ghost btn-sm" onClick={() => setIds(ids.filter((x) => x !== id))}><Icon name="x" size={16} /></button>} />
+              <Member name={`${me.name}（你）`} id={withBrief(me.user_id, `${me.department ?? ""}${me.year_level ?? ""}`)} right={<span className="tag purple">隊長</span>} />
+              {ids.map((c) => (
+                <Member key={c.student_id} name={c.name} id={withBrief(c.student_id, `${c.department}${c.year_level}`)}
+                  right={<>
+                    <span className="tag amber">待邀請</span>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setIds(ids.filter((x) => x.student_id !== c.student_id))} aria-label="移除"><Icon name="x" size={16} /></button>
+                  </>} />
               ))}
               {Array.from({ length: 3 - ids.length }).map((_, i) => (
                 <div key={i} style={{ border: "1.5px dashed var(--line)", borderRadius: 14, padding: 14, textAlign: "center" }} className="small muted">空位</div>
@@ -164,13 +174,13 @@ export default function TeamPage() {
             return (
               <div className="card" key={iv.team_application_id} style={{ marginTop: 0 }}>
                 <div className="row" style={{ gap: 14, marginBottom: 16 }}>
-                  <span className="avatar lg" style={{ background: "linear-gradient(135deg, var(--accent), #ffb36b)" }}>{leaderName[0]}</span>
-                  <div><b style={{ fontSize: 16 }}>{leaderName} 邀請你組隊</b><div className="small muted">隊伍 #{iv.team_application_id}</div></div>
+                  <span className="avatar lg" style={{ background: "linear-gradient(135deg, var(--accent), #f8c14a)" }}>{leaderName[0]}</span>
+                  <div><b style={{ fontSize: 16 }}>{leaderName} 邀請你組隊</b><div className="small muted">{iv.leader_brief ? `${iv.leader_brief}・` : ""}隊伍 #{iv.team_application_id}</div></div>
                 </div>
                 <div className="small muted" style={{ marginBottom: 8 }}>隊伍成員（{iv.members.length + 1} 人）</div>
                 <div className="mini-tags" style={{ marginBottom: 16 }}>
                   <span className="tag purple">{leaderName}（隊長）</span>
-                  {iv.members.map((m) => <span key={m.student_id} className="tag gray">{m.student_id === me.user_id ? "你" : m.name ?? m.student_id}・{m.decision}</span>)}
+                  {iv.members.map((m) => <span key={m.student_id} className="tag gray">{m.student_id === me.user_id ? "你" : `${m.name ?? m.student_id}${m.brief ? ` ${m.brief}` : ""}`}・{m.decision}</span>)}
                 </div>
                 <Callout kind="info">請於 {fmt(iv.reply_deadline)} 前回覆。同意後，將由隊長代表你填寫住宿申請。</Callout>
                 <div className="row" style={{ marginTop: 16 }}>
@@ -196,6 +206,9 @@ export default function TeamPage() {
     </>
   );
 }
+
+/** 「學號・系所年級」，例如 115000003・資管系大一 */
+const withBrief = (id: string, brief?: string | null) => (brief ? `${id}・${brief}` : id);
 
 function Member({ name, id, right }: { name: string; id: string; right: ReactNode }) {
   return (

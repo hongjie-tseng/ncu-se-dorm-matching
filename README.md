@@ -202,8 +202,8 @@ docker compose exec -T db psql -U dorm dorm < backup_2026-12-15.sql            #
    ```
    同一個資料夾的 `.env` 寫入 `TUNNEL_TOKEN=eyJ...`（`chmod 600 .env`），然後 `cd ~/cloudflared && docker compose up -d`。
    `docker compose logs` 看到 `Registered tunnel connection` 就成功了。
-5. 公開到網路上時，建議在本專案根目錄 `.env` 設 `SHOW_DEMO_ACCOUNTS=false`（登入頁不顯示 Demo 帳號），
-   並把 `backend/.env` 的 `MOCK_ADMIN_PASSWORD`、`MOCK_DEV_PASSWORD` 改成別人猜不到的密碼，再 `docker compose up -d --build`。
+5. 登入頁不顯示 Demo 測試帳號。公開到網路上時，建議把 `backend/.env` 的 `MOCK_ADMIN_PASSWORD`、`MOCK_DEV_PASSWORD`
+   改成別人猜不到的密碼，再 `docker compose up -d --build`。
 
 之後同一台主機要再放其他系統，只要讓它用另一個埠跑起來，再到 Cloudflare 後台多加一筆 Public Hostname 指向 `localhost:<埠>`。
 

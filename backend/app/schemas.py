@@ -136,12 +136,21 @@ class RoomOut(ORM):
     capacity: int
     room_status: str
     floor: Optional[int] = None          # 由房號推算
+    occupied: int = 0                    # 衍生：該學年度已公布結果中，入住（未放棄）的人數
 
 
 # ---------------- 7.x
 class ReviewIn(BaseModel):
     approve: bool
     reason: Optional[str] = Field(default=None, max_length=100)
+
+
+class FormalMatchingIn(BaseModel):
+    version_id: Optional[int] = Field(default=None, description="適用本學年度的版本；不填則用最新版本")
+
+
+class YearIn(BaseModel):
+    academic_year: int = Field(ge=100, le=200)
 
 
 class ScheduleIn(BaseModel):

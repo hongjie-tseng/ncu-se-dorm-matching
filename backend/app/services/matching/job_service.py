@@ -26,6 +26,7 @@ from app.repositories.core import (
     MatchingResultRepository,
 )
 from app.services.common import SYSTEM_OPERATOR, OperationLogService, now
+from app.services.matching.baseline import RandomAllocationError, random_baseline
 from app.services.matching.engine import EngineParams, MatchingEngine
 from app.services.matching.loader import load_rooms, load_units
 from app.services.matching.simulation_service import SimulationService
@@ -89,11 +90,18 @@ class MatchingJobService:
     def preflight_report(self, year: int) -> dict:
         """[7.2] 只做啟動前檢查、不建立批次，供管理員在按下「執行」前檢視。"""
         version = self.versions.latest_for_year(year)
-        return {"ok": not self.preflight_problems(year), "problems": self.preflight_problems(year),
+        problems = self.preflight_problems(year)
+        return {"ok": not problems, "problems": problems,
                 "pending_reviews": self.apps.count_pending(year),
+                # 申請已截止但仍有待審核：啟動正式媒合時會先由系統自動核准
+                "auto_approve_on_start": self.schedule.in_phase(year, Phase.AFTER_APPLICATION),
                 "approved_applications": len(self.apps.list_approved(year)),
                 "version": {"version_id": version.version_id, "version_code": version.version_code}
-                if version else None}
+                if version else None,
+                # 可選的版本：只限適用本學年度的版本（管理員只能選、不能改參數）
+                "versions": [{"version_id": v.version_id, "version_code": v.version_code,
+                              "parameters": v.parameters, "is_locked": v.is_locked, "created_by": v.created_by,
+                              "created_at": v.created_at} for v in self.versions.list_for_year(year)]}
 
     def describe(self, batches: list[MatchingBatch]) -> list[dict]:
         """批次 + 衍生資訊（版本代碼、啟動者、測試資料集名稱），不改資料表。"""
@@ -120,8 +128,8 @@ class MatchingJobService:
         if not self.schedule.in_phase(year, Phase.AFTER_APPLICATION):
             problems.append("住宿申請期限尚未截止")
         pending = self.apps.count_pending(year)
-        if pending:
-            problems.append(f"尚有 {pending} 筆申請待審核")
+        if pending and not self.schedule.in_phase(year, Phase.AFTER_APPLICATION):
+            problems.append(f"尚有 {pending} 筆申請待審核")     # 截止後的待審核會在啟動時自動核准
         for g in Gender:
             if self.dorms.count_active(g.value) < 3:
                 problems.append(f"{g.value}生啟用中宿舍少於 3 棟")
@@ -138,9 +146,13 @@ class MatchingJobService:
 
     def resolve_version(self, year: int, version_id: int | None) -> AlgorithmVersion:
         if self.mode == MatchingMode.FORMAL:
-            v = self.versions.latest_for_year(year)       # 適用學年度 = 當學年度 的最新版本
+            # 管理員可從「適用本學年度」的版本中選擇；未指定時用最新版本
+            v = self.versions.get(version_id) if version_id else self.versions.latest_for_year(year)
             if v is None:
                 raise BusinessError("NO_VERSION", f"沒有適用 {year} 學年度的演算法版本，請開發者先建立")
+            if v.target_academic_year != year:
+                raise BusinessError("VERSION_YEAR", f"版本 {v.version_code} 適用 {v.target_academic_year} 學年度，"
+                                                    f"不能用於 {year} 學年度正式媒合")
             return v
         v = self.versions.get(version_id) if version_id else self.versions.latest_for_year(year)
         if v is None:
@@ -180,7 +192,15 @@ class MatchingJobService:
 
                 svc.results.save_all(batch_id, [{"student_id": a.student_id, "bed_id": a.bed_id}
                                                 for a in output.assignments])
-                batch.quality_report = output.report.to_dict()
+                report = output.report.to_dict()
+                if mode == MatchingMode.TEST:
+                    # 測試媒合附上「隨機分配」對照組（同一批資料，固定種子取平均），比較引擎是否優於隨機
+                    try:
+                        report["random_baseline"] = random_baseline(
+                            units, rooms, EngineParams.from_dict(batch.params_snapshot["engine"]))
+                    except RandomAllocationError as e:
+                        report["random_baseline"] = {"error": str(e)}
+                batch.quality_report = report
                 batch.execution_status = BatchStatus.PENDING_PUBLISH.value
                 if mode == MatchingMode.FORMAL:
                     svc.oplog.record(year=batch.academic_year, operator_id=SYSTEM_OPERATOR,

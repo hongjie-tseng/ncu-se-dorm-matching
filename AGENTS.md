@@ -12,6 +12,8 @@ docker compose up -d --build                                   # 全部服務；
 docker compose up -d --build api worker beat                   # 改了後端後重建
 docker compose run --rm api python -m scripts.init_db --reset  # 清空資料庫並建表
 docker compose run --rm api python -m scripts.seed_demo [--scenario matching]
+docker compose run --rm api python -m scripts.seed_history     # 過去學年度（預設 114）完整歷史資料，供年度切換與逐年比較
+docker compose run --rm api python -m scripts.init_db          # 既有資料庫：同步興趣名稱（不清資料）
 docker compose exec api python -m pytest -q                    # 後端單元測試
 cd frontend && npm run dev                                     # 前端開發（5173，/api 轉發到 8000）
 cd frontend && npm run build                                   # 前端型別檢查＋打包，改完前端必跑
@@ -40,4 +42,6 @@ cd frontend && npm run build                                   # 前端型別檢
 - Windows 上用 curl 送中文 JSON 會亂碼（後端回 `There was an error parsing the body`），改用 `--data-binary @utf8檔案`、`/docs` 或 Python。
 - `GET /api/dev/batches` 預設只列正式批次，測試批次要加 `?mode=test`；正式與測試的 `batch_id` 各自編號。
 - `seed_demo --scenario matching` 才能直接執行正式媒合；預設情境是申請期間。
+- 通知與錯誤訊息中的時間用 `app.services.common.local_time()` 轉成台灣時間（UTC+8），不要直接 `strftime` 資料庫的 UTC 時間。
+- 隨機分配對照組（`matching/baseline.py`）刻意放在 `engine/` 外；不要把 random 搬進引擎。
 - 不要 commit `.env`、`backend/.env`。在使用者要求之前不要自己 commit 或 push。

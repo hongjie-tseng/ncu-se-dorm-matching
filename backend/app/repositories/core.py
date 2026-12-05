@@ -75,6 +75,9 @@ class DeadlineRepository:
     def all(self) -> list[AnnualDeadline]:
         return list(self.db.scalars(select(AnnualDeadline)))
 
+    def years(self) -> list[int]:
+        return list(self.db.scalars(select(AnnualDeadline.academic_year)))
+
 
 def _app_view_options():
     """API 回應需要的關聯一次載入，避免 N+1 查詢。"""
@@ -126,6 +129,13 @@ class ApplicationRepository:
             stmt = stmt.where(DormApplication.team_application_id.is_not(None))
         stmt = stmt.order_by(DormApplication.submitted_at).options(*_app_view_options())
         return list(self.db.scalars(stmt))
+
+    def lock_pending(self, year: int) -> list[DormApplication]:
+        """當學年度所有待審核申請（FOR UPDATE，避免與管理員同時審核）。"""
+        return list(self.db.scalars(select(DormApplication).where(
+            DormApplication.academic_year == year,
+            DormApplication.review_status == ReviewStatus.PENDING.value)
+            .order_by(DormApplication.submitted_at, DormApplication.application_id).with_for_update()))
 
     def count_pending(self, year: int) -> int:
         return self.db.scalar(select(func.count()).select_from(DormApplication).where(
@@ -221,6 +231,19 @@ class DormitoryRepository:
             selectinload(Room.beds), selectinload(Room.dormitory)).order_by(Room.room_id)
         return list(self.db.scalars(stmt))
 
+    def room_occupancy(self, batch_id: int | None, dormitory_id: int | None = None,
+                       room_id: int | None = None) -> dict[int, int]:
+        """{room_id: 入住人數}：批次中未放棄的分配結果，依房間計數。"""
+        if not batch_id:
+            return {}
+        stmt = select(Bed.room_id, func.count(MatchingResult.result_id))             .join(MatchingResult, MatchingResult.bed_id == Bed.bed_id)             .where(MatchingResult.batch_id == batch_id,
+                   MatchingResult.allocation_status != AllocationStatus.FORFEITED.value)
+        if dormitory_id:
+            stmt = stmt.join(Room, Room.room_id == Bed.room_id).where(Room.dormitory_id == dormitory_id)
+        if room_id:
+            stmt = stmt.where(Bed.room_id == room_id)
+        return dict(self.db.execute(stmt.group_by(Bed.room_id)).all())
+
     def bed_usage(self, batch_id: int | None):
         """各棟：總床位、已分配床位（以已公布批次中非放棄的結果計）。"""
         total = select(Dormitory.dormitory_id, Dormitory.dormitory_name, Dormitory.gender_policy,
@@ -265,6 +288,9 @@ class MatchingBatchRepository:
         return self.db.scalar(select(MatchingBatch).where(
             MatchingBatch.academic_year == year,
             MatchingBatch.execution_status == BatchStatus.PUBLISHED.value))
+
+    def years(self) -> list[int]:
+        return list(self.db.scalars(select(MatchingBatch.academic_year).distinct()))
 
     def in_progress(self, year: int) -> MatchingBatch | None:
         return self.db.scalar(select(MatchingBatch).where(
@@ -341,6 +367,11 @@ class AlgorithmVersionRepository:
     def list(self) -> list[AlgorithmVersion]:
         return list(self.db.scalars(select(AlgorithmVersion).order_by(AlgorithmVersion.version_id.desc())))
 
+    def list_for_year(self, year: int) -> list[AlgorithmVersion]:
+        """適用學年度 = year 的所有版本，新的在前。"""
+        return list(self.db.scalars(select(AlgorithmVersion).where(AlgorithmVersion.target_academic_year == year)
+                                    .order_by(AlgorithmVersion.created_at.desc(), AlgorithmVersion.version_id.desc())))
+
     def add(self, v: AlgorithmVersion) -> AlgorithmVersion:
         self.db.add(v)
         self.db.flush()
@@ -354,10 +385,10 @@ class NotificationRepository:
     def add(self, n: Notification) -> None:
         self.db.add(n)
 
-    def exists(self, student_id: str, ntype: str, title: str) -> bool:
+    def exists(self, student_id: str, ntype: str, title: str, content: str) -> bool:
         return self.db.scalar(select(Notification.notification_id).where(
             Notification.student_id == student_id, Notification.notification_type == ntype,
-            Notification.title == title).limit(1)) is not None
+            Notification.title == title, Notification.content == content).limit(1)) is not None
 
     def list_for(self, student_id: str) -> list[Notification]:
         return list(self.db.scalars(select(Notification).where(Notification.student_id == student_id)

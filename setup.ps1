@@ -47,6 +47,8 @@ docker compose run --rm api python -m scripts.init_db --reset
 if ($LASTEXITCODE -ne 0) { exit 1 }
 docker compose run --rm api python -m scripts.seed_demo --scenario $Scenario --students $Students
 if ($LASTEXITCODE -ne 0) { exit 1 }
+docker compose run --rm api python -m scripts.seed_history   # 114 學年度歷史資料（管理員切換年度、逐年比較用）
+if ($LASTEXITCODE -ne 0) { exit 1 }
 
 $port = [regex]::Match((ReadText ".env"), "(?m)^WEB_PORT=(\d+)").Groups[1].Value
 $url = if ($port -eq "80") { "http://localhost" } else { "http://localhost:$port" }

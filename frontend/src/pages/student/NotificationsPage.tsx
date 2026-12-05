@@ -19,6 +19,10 @@ const TYPE_STYLE: Record<string, { icon: string; bg: string; fg: string }> = {
   系統公告: { icon: "info", bg: "var(--teal-50)", fg: "var(--teal)" },
 };
 
+/** 申請遭駁回且仍可重新申請時，按鈕直接寫「前往重新申請」 */
+const linkLabel = (n: Notification) =>
+  n.notification_type === "審核結果" && n.title.includes("駁回") && n.link_url === "/student/apply" ? "前往重新申請" : "前往查看";
+
 export default function NotificationsPage() {
   const { data, error, reload } = useApi<Notification[]>("/notifications");
   if (!data) return <Loading error={error} onRetry={reload} />;
@@ -75,7 +79,7 @@ function NotificationList({ initial }: { initial: Notification[] }) {
                   <span className="tag gray">{n.notification_type}</span>
                   {n.link_url && (
                     <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); read(n.notification_id); nav(n.link_url!); }}>
-                      前往查看<Icon name="arrowR" size={15} />
+                      {linkLabel(n)}<Icon name="arrowR" size={15} />
                     </button>
                   )}
                 </div>

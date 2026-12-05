@@ -9,7 +9,7 @@ export const LIFESTYLE_LABELS: Record<string, string> = {
 // 宿舍卡片配色：依宿舍順序輪替（純外觀）
 const HUES: [string, string][] = [
   ["#9cc4ff", "#3b7ddd"], ["#ffd88a", "#f59e0b"], ["#b7e4a5", "#16a34a"],
-  ["#ffb199", "#ff7a59"], ["#a596ff", "#5b4bdb"], ["#7ee0d2", "#14b8a6"],
+  ["#a9d4f5", "#2f7fcf"], ["#6fb0ea", "#1d5fb8"], ["#7ee0d2", "#14b8a6"],
 ];
 export const dormHue = (dormitoryId: number) => HUES[(dormitoryId - 1 + HUES.length) % HUES.length];
 

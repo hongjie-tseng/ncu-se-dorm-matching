@@ -3,7 +3,7 @@
 //       POST /dev/test-runs/{id}/void、POST /dev/datasets {name, source, reference_year, spec}、GET /dev/datasets、GET /dev/versions
 import { ChangeEvent, useEffect, useState } from "react";
 import { api, ApiError, auth, post } from "../../api";
-import { QualityReportView, VoidModal } from "../../components/report";
+import { BaselineCompare, QualityReportView, VoidModal } from "../../components/report";
 import { Callout, Drawer, ErrorBox, fmt, Icon, Loading, PageHead, StatusTag, useToast } from "../../components/ui";
 import { usePolling } from "../../hooks";
 import type { Batch, Dataset, Version } from "../../types";
@@ -80,7 +80,7 @@ export default function TestRunsPage() {
             <div style={{ marginTop: 24 }}>
               <div className="row between" style={{ marginBottom: 16 }}>
                 <b>最近一次：批次 #{latest.batch_id} <span className="small muted">・{latest.version_code}・{latest.dataset_name ?? `${latest.academic_year} 學年度核准申請`}</span></b>
-                <StatusTag s={latest.execution_status} />
+                {!waiting && <StatusTag s={latest.execution_status} />}
               </div>
               <PhaseBar labels={["待執行", "執行中", "完成"]}
                 idx={running ? (latest.execution_status === "待執行" ? 0 : 1) : 2} all={!running} running={latest.execution_status === "執行中"} />
@@ -118,6 +118,7 @@ export default function TestRunsPage() {
             <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => setVoiding(true)}>作廢此測試</button>
           </div>
           <QualityReportView r={latest.quality_report} />
+          <BaselineCompare r={latest.quality_report} />
           <div style={{ marginTop: 14 }}><Callout kind="info">測試結果不會公布。比較不同版本的報告可到「執行紀錄」切換到「測試媒合」查看。</Callout></div>
         </>
       )}

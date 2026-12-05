@@ -34,18 +34,24 @@ export type Application = {
 };
 
 export type Team = {
-  team_application_id: number; team_status: string; leader: string; leader_name: string | null;
-  members: { student_id: string; name: string | null; decision: string; response_time: string | null }[];
+  team_application_id: number; team_status: string; leader: string; leader_name: string | null; leader_brief: string | null;
+  members: { student_id: string; name: string | null; brief: string | null; decision: string; response_time: string | null }[];
   reply_deadline: string; leader_not_submitted: boolean; application_id: number | null;
 };
 
+/** 發起組隊時輸入學號查到的同學（GET /teams/candidates/{學號}） */
+export type Candidate = { student_id: string; name: string; department: string; year_level: string };
+
 export type Roommate = {
-  display_name: string; lifestyle: Lifestyle; interests: string[]; filled_by_leader: boolean; same_team: boolean;
+  display_name: string; department: string; year_level: string; bed_number: number;
+  lifestyle: Lifestyle; interests: string[]; filled_by_leader: boolean; same_team: boolean;
 };
 export type MyResult = {
   dormitory_id: number; dormitory_name: string; room_number: string; capacity: number; bed_number: number;
   allocation_status: string; satisfaction: string | null; dissatisfaction_reason: string | null;
   preference_rank: number | null; my_interests: string[]; roommates: Roommate[]; confirm_deadline: string;
+  expired: boolean;      // 逾期未確認（畫面視為已放棄）
+  can_rate: boolean;     // 已確認或已放棄，且仍在床位確認期限內
 };
 
 export type Notification = {
@@ -59,6 +65,7 @@ export type Dorm = {
 };
 export type Room = {
   room_id: number; dormitory_id: number; room_number: string; capacity: 1 | 2 | 4; room_status: string; floor: number | null;
+  occupied: number;      // 該學年度已公布結果中入住（未放棄）的人數
 };
 export type BedUsage = {
   dormitory_id: number; dormitory_name: string; gender_policy: "男" | "女"; dormitory_status: string;
@@ -69,6 +76,12 @@ export type QualityReport = {
   total_students: number; rooms_used: number; incompatible_rooms: number; single_rooms_used: number;
   empty_beds: number; unused_beds_total: number; cross_priority_rooms: number; unpreferred_count: number;
   first_choice_rate: number; avg_compatibility: number;
+  random_baseline?: RandomBaseline;     // 測試媒合才有：隨機分配對照組
+};
+export type RandomBaseline = {
+  runs?: number; seeds?: string; error?: string;
+  first_choice_rate?: number; avg_compatibility?: number; incompatible_rooms?: number; unpreferred_count?: number;
+  cross_priority_rooms?: number; rooms_used?: number; empty_beds?: number;
 };
 export type Batch = {
   batch_id: number; academic_year: number; version_id: number; execution_status: string;
@@ -77,8 +90,9 @@ export type Batch = {
   version_code: string | null; operator_id: string | null; dataset_name: string | null;
 };
 export type Preflight = {
-  ok: boolean; problems: string[]; pending_reviews: number; approved_applications: number;
+  ok: boolean; problems: string[]; pending_reviews: number; approved_applications: number; auto_approve_on_start: boolean;
   version: { version_id: number; version_code: string } | null;
+  versions: { version_id: number; version_code: string; parameters: Params; is_locked: boolean; created_by: string; created_at: string }[];
 };
 
 export type Allocation = {
@@ -102,7 +116,7 @@ export type Dataset = {
 };
 
 export type SatisfactionStats = {
-  academic_year: number; published: boolean;
+  academic_year: number; published: boolean; participants?: number; by_status?: Record<string, number>;
   counts?: Record<string, number>; satisfied_rate?: number | null;
   by_priority?: Record<string, { counts: Record<string, number>; satisfied_rate: number | null }>;
   dissatisfaction_reasons?: string[]; quality_report?: QualityReport | null;

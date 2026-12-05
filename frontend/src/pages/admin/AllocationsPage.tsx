@@ -1,15 +1,19 @@
 // 7.3 分配狀態查詢（已公布批次的床位確認情形）
 // 串接：GET /admin/allocations?dormitory_id=&status= → { rows, counts }
 import { useState } from "react";
+import { qs } from "../../api";
 import { Kpi } from "../../components/report";
-import { fmt, Icon, Loading, PageHead, StatusTag, useToast } from "../../components/ui";
+import { Callout, fmt, Icon, Loading, PageHead, StatusTag, useToast } from "../../components/ui";
 import { useApi } from "../../hooks";
 import type { Allocation, Dorm, Schedule } from "../../types";
+import { useYear, yearNote } from "../../year";
 
 export default function AllocationsPage() {
-  const allocQ = useApi<{ rows: Allocation[]; counts: Record<string, number> }>("/admin/allocations");
+  const Y = useYear();
+  const allocQ = useApi<{ rows: Allocation[]; counts: Record<string, number> }>(`/admin/allocations${qs({ year: Y.year })}`);
   const dormsQ = useApi<Dorm[]>("/admin/dormitories");
-  const { data: schedule } = useApi<Schedule | null>("/meta/schedule");
+  const { data: schedule } = useApi<Schedule | null>(`/admin/schedule${qs({ year: Y.year })}`);
+  const note = yearNote(Y);
   const [dorm, setDorm] = useState(0);
   const [status, setStatus] = useState("全部");
   const [q, setQ] = useState("");
@@ -28,7 +32,7 @@ export default function AllocationsPage() {
     const blob = new Blob(["\ufeff" + [head, ...body].join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = url; link.download = `分配狀態_${new Date().toISOString().slice(0, 10)}.csv`; link.click();
+    link.href = url; link.download = `分配狀態_${Y.year}學年度_${new Date().toISOString().slice(0, 10)}.csv`; link.click();
     URL.revokeObjectURL(url);
     toast(`已匯出 ${rows.length} 筆`);
   };
@@ -36,18 +40,20 @@ export default function AllocationsPage() {
     return (
       <>
         <PageHead title="分配狀態" />
-        <div className="card empty"><div className="em-icon"><Icon name="bed" size={28} /></div>本學年度尚未公布正式媒合結果。</div>
+        {note && <div className="year-banner"><Callout kind="warn">{note}</Callout></div>}
+        <div className="card empty"><div className="em-icon"><Icon name="bed" size={28} /></div>{Y.year} 學年度尚未公布正式媒合結果。</div>
       </>
     );
   }
 
   return (
     <>
-      <PageHead title="分配狀態" desc={`已公布批次・床位確認截止 ${fmt(schedule?.allocation_confirm_deadline)}`}
+      <PageHead title="分配狀態" desc={`${Y.year} 學年度已公布批次・床位確認截止 ${fmt(schedule?.allocation_confirm_deadline)}`}
         right={<>
           <button className="btn btn-ghost" onClick={allocQ.reload}><Icon name="refresh" size={18} />重新整理</button>
           <button className="btn btn-ghost" onClick={exportCsv}><Icon name="list" size={18} />匯出 CSV</button>
         </>} />
+      {note && <div className="year-banner"><Callout kind="warn">{note}</Callout></div>}
 
       <div className="grid c4" style={{ marginBottom: 18 }}>
         <Kpi label="已分配人數" value={total.toLocaleString()} sub="人" />
@@ -63,10 +69,10 @@ export default function AllocationsPage() {
         <div className="stack-bar" style={{ height: 14 }}>
           <span style={{ width: pct(C.已確認), background: "var(--primary)" }} title={`已確認 ${C.已確認}`} />
           <span style={{ width: pct(C.已放棄), background: "var(--accent)" }} title={`已放棄 ${C.已放棄}`} />
-          <span style={{ flex: 1, background: "#ecebf4" }} title={`待確認 ${C.待確認}`} />
+          <span style={{ flex: 1, background: "#e8eef6" }} title={`待確認 ${C.待確認}`} />
         </div>
         <div className="legend" style={{ marginTop: 10 }}>
-          <span><i style={{ background: "var(--primary)" }} />已確認</span><span><i style={{ background: "var(--accent)" }} />已放棄</span><span><i style={{ background: "#ecebf4" }} />待確認</span>
+          <span><i style={{ background: "var(--primary)" }} />已確認</span><span><i style={{ background: "var(--accent)" }} />已放棄</span><span><i style={{ background: "#e8eef6" }} />待確認</span>
         </div>
       </div>
 

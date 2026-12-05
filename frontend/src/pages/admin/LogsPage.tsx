@@ -1,11 +1,12 @@
 // 7.4 操作紀錄查詢（OperationLog 只可新增，不提供修改或刪除）
 // 串接：GET /admin/operation-logs?op_type=&status=
 import { useState } from "react";
-import { auth } from "../../api";
+import { qs } from "../../api";
 import { Callout, fmt, Icon, Loading, PageHead } from "../../components/ui";
 import { OP_TYPES, operatorLabel } from "../../constants";
 import { useApi } from "../../hooks";
 import type { OpLog } from "../../types";
+import { useYear } from "../../year";
 
 const TYPE_COLOR: Record<string, string> = { 組隊狀態變更: "purple", 申請審核: "teal", 正式媒合: "coral", 床位確認與放棄: "green", 期程設定: "amber" };
 const ROLE_COLOR: Record<string, string> = { 宿舍管理員: "coral", 學生: "purple", 系統: "gray", 開發者: "teal" };
@@ -14,14 +15,15 @@ export default function LogsPage() {
   const [type, setType] = useState("全部");
   const [role, setRole] = useState("全部");
   const [q, setQ] = useState("");
-  const { data, error, reload, loading } = useApi<OpLog[]>("/admin/operation-logs");
+  const Y = useYear();
+  const { data, error, reload, loading } = useApi<OpLog[]>(`/admin/operation-logs${qs({ year: Y.year })}`);
   if (!data) return <Loading error={error} onRetry={reload} />;
   const rows = data.filter((l) => (type === "全部" || l.operation_type === type) && (role === "全部" || l.operator_role === role)
     && (!q || (l.operator_name ?? "").includes(q) || l.operator_id.includes(q) || l.target_id.includes(q)));
 
   return (
     <>
-      <PageHead title="操作紀錄" desc={`${auth.user()?.academic_year ?? ""} 學年度・所有關鍵操作皆自動記錄（共 ${data.length} 筆）`}
+      <PageHead title="操作紀錄" desc={`${Y.year} 學年度・所有關鍵操作皆自動記錄（共 ${data.length} 筆）`}
         right={<button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={18} />重新整理</button>} />
       <div style={{ marginBottom: 18 }}><Callout kind="info"><b>紀錄僅可新增。</b>系統與資料庫層皆禁止修改或刪除操作紀錄，以確保稽核完整性。</Callout></div>
 

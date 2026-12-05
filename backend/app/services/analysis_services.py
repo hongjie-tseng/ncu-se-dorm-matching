@@ -58,9 +58,9 @@ class SatisfactionStatsService:
         b = self.batches.published(year)
         if b is None:
             return {"academic_year": year, "published": False}
-        rows = self.db.execute(select(MatchingResult).where(
-            MatchingResult.batch_id == b.batch_id,
-            MatchingResult.allocation_status == AllocationStatus.CONFIRMED.value)).scalars().all()
+        # 參與學生 = 正式批次分配到的所有學生（已確認、已放棄、逾期未確認都算）；
+        # 公布時「未填寫」= 全部參與學生，有人填寫後再扣除
+        rows = self.db.execute(select(MatchingResult).where(MatchingResult.batch_id == b.batch_id)).scalars().all()
         priority_of = self._priority_by_student(year)
         overall, by_priority, reasons = Counter(), defaultdict(Counter), []
         for r in rows:
@@ -76,7 +76,12 @@ class SatisfactionStatsService:
             n = c[Satisfaction.SATISFIED.value] + c[Satisfaction.UNSATISFIED.value]
             return round(c[Satisfaction.SATISFIED.value] / n, 4) if n else None
 
-        return {"academic_year": year, "published": True, "counts": dict(overall), "satisfied_rate": rate(overall),
+        return {"academic_year": year, "published": True, "participants": len(rows),
+                "counts": {Satisfaction.SATISFIED.value: overall[Satisfaction.SATISFIED.value],
+                           Satisfaction.UNSATISFIED.value: overall[Satisfaction.UNSATISFIED.value],
+                           "未填寫": overall["未填寫"]},
+                "by_status": {s.value: sum(1 for r in rows if r.allocation_status == s.value) for s in AllocationStatus},
+                "satisfied_rate": rate(overall),
                 "by_priority": {p: {"counts": dict(c), "satisfied_rate": rate(c)} for p, c in by_priority.items()},
                 "dissatisfaction_reasons": reasons, "quality_report": b.quality_report}
 

@@ -2,6 +2,8 @@
 // 串接：GET/PATCH /admin/dormitories、POST /admin/dormitories/{id}/rooms、PATCH /admin/rooms/{id}?status=、GET /admin/bed-usage
 //       GET /admin/dormitories/{id}/rooms
 // 規則：男、女生宿舍各需至少 3 棟啟用（後端 MIN_ACTIVE_DORMS_PER_GENDER）→ 只剩 3 棟時不能停用
+//       房間有學生入住（已公布、未放棄）時不能改為維修／停用（後端 ROOM_OCCUPIED）
+// 房間的床位色塊：深色 = 已入住、白色 = 空床（依選定學年度已公布的分配結果）
 import { useMemo, useState } from "react";
 import { ApiError, patch, post, qs } from "../../api";
 import { HBars } from "../../components/report";
@@ -9,26 +11,30 @@ import { Callout, Drawer, ErrorBox, Icon, Loading, Modal, PageHead, useToast } f
 import { dormHue } from "../../constants";
 import { useApi } from "../../hooks";
 import type { BedUsage, Dorm, Room } from "../../types";
+import { useYear, yearNote } from "../../year";
 
 const MIN_ACTIVE = 3;
 const STATUS_STYLE: Record<string, { bg: string; fg: string; bd: string }> = {
   可用: { bg: "#fff", fg: "var(--ink)", bd: "var(--line)" },
   維修: { bg: "var(--amber-50)", fg: "#b45309", bd: "#fcd9a0" },
-  停用: { bg: "#f0eff5", fg: "var(--ink-3)", bd: "#e2e0ea" },
+  停用: { bg: "#eef2f7", fg: "var(--ink-3)", bd: "#dde5ef" },
 };
 
 export default function DormsPage() {
+  const Y = useYear();
   const dormsQ = useApi<Dorm[]>("/admin/dormitories");
-  const usageQ = useApi<BedUsage[]>("/admin/bed-usage");
+  const usageQ = useApi<BedUsage[]>(`/admin/bed-usage${qs({ year: Y.year })}`);
   const reload = () => { dormsQ.reload(); usageQ.reload(); };
   if (!dormsQ.data || !usageQ.data) return <Loading error={dormsQ.error ?? usageQ.error} onRetry={reload} />;
-  return <DormsView dorms={dormsQ.data} usage={usageQ.data} reload={reload} />;
+  return <DormsView dorms={dormsQ.data} usage={usageQ.data} reload={reload} year={Y.year} readOnly={!Y.isCurrent} note={yearNote(Y)} />;
 }
 
-function DormsView({ dorms, usage, reload }: { dorms: Dorm[]; usage: BedUsage[]; reload: () => void }) {
+function DormsView({ dorms, usage, reload, year, readOnly, note }: {
+  dorms: Dorm[]; usage: BedUsage[]; reload: () => void; year: number; readOnly: boolean; note: string | null;
+}) {
   const [gender, setGender] = useState<"女" | "男">("男");
   const [dormId, setDormId] = useState<number | undefined>(dorms.find((d) => d.gender_policy === "男")?.dormitory_id ?? dorms[0]?.dormitory_id);
-  const roomsQ = useApi<Room[]>(dormId ? `/admin/dormitories/${dormId}/rooms` : null);
+  const roomsQ = useApi<Room[]>(dormId ? `/admin/dormitories/${dormId}/rooms${qs({ year })}` : null);
   const rooms = roomsQ.data ?? [];
   const [floor, setFloor] = useState<number | null>(1);
   const [cap, setCap] = useState(0);
@@ -69,6 +75,7 @@ function DormsView({ dorms, usage, reload }: { dorms: Dorm[]; usage: BedUsage[];
           {(["男", "女"] as const).map((g) => <button key={g} className={`tab ${gender === g ? "on" : ""}`} onClick={() => pickGender(g)}>{g}生宿舍</button>)}
         </div>} />
       {error && <div style={{ marginBottom: 16 }}><ErrorBox e={error} /></div>}
+      {note && <div className="year-banner"><Callout kind="warn">{note}床位色塊顯示該學年度的分配結果。</Callout></div>}
 
       <div className="grid c3">
         {list.map((d) => {
@@ -95,8 +102,8 @@ function DormsView({ dorms, usage, reload }: { dorms: Dorm[]; usage: BedUsage[];
             <div className="card-title" style={{ margin: 0 }}>{dorm.dormitory_name}・房間 <span className="sub">共 {sum.rooms} 間、可用床位 {sum.beds} 床、維修／停用 {sum.off} 間</span></div>
           </div>
           <div className="row">
-            <button className="btn btn-ghost btn-sm" onClick={() => setEditDorm(dorm)}><Icon name="cog" size={16} />宿舍資料</button>
-            <button className="btn btn-primary btn-sm" onClick={() => { setNewRoom({ room_number: "", capacity: 4 }); setAdding(true); }}><Icon name="plus" size={16} />新增房間</button>
+            <button className="btn btn-ghost btn-sm" disabled={readOnly} onClick={() => setEditDorm(dorm)}><Icon name="cog" size={16} />宿舍資料</button>
+            <button className="btn btn-primary btn-sm" disabled={readOnly} onClick={() => { setNewRoom({ room_number: "", capacity: 4 }); setAdding(true); }}><Icon name="plus" size={16} />新增房間</button>
           </div>
         </div>
         <div className="row between" style={{ marginBottom: 16 }}>
@@ -117,7 +124,7 @@ function DormsView({ dorms, usage, reload }: { dorms: Dorm[]; usage: BedUsage[];
             return (
               <button key={r.room_id} className="room-tile" style={{ background: s.bg, color: s.fg, borderColor: s.bd }} onClick={() => setRoom(r)}>
                 <b>{r.room_number}</b>
-                <span className="beds">{Array.from({ length: r.capacity }).map((_, i) => <i key={i} />)}</span>
+                <span className="beds" title={`入住 ${r.occupied} / ${r.capacity} 床`}>{Array.from({ length: r.capacity }).map((_, i) => <i key={i} className={i < r.occupied ? "on" : ""} />)}</span>
                 <span className="small">{r.capacity} 人房{r.room_status !== "可用" && `・${r.room_status}`}</span>
               </button>
             );
@@ -125,19 +132,30 @@ function DormsView({ dorms, usage, reload }: { dorms: Dorm[]; usage: BedUsage[];
         </div>
         <div className="row small muted" style={{ marginTop: 14, gap: 16 }}>
           {Object.entries(STATUS_STYLE).map(([k, s]) => <span key={k} className="row" style={{ gap: 6 }}><span style={{ width: 14, height: 14, borderRadius: 4, background: s.bg, border: `1.5px solid ${s.bd}` }} />{k}</span>)}
+          <span className="row" style={{ gap: 6, marginLeft: 8 }}><span style={{ width: 16, height: 8, borderRadius: 3, background: "var(--primary)" }} />已入住</span>
+          <span className="row" style={{ gap: 6 }}><span style={{ width: 16, height: 8, borderRadius: 3, background: "#fff", border: "1px solid var(--primary-100)" }} />空床</span>
         </div>
       </div>
 
       {room && (
         <Modal title={`${dorm.dormitory_name} ${room.room_number}`} onClose={() => setRoom(null)}
           actions={<button className="btn btn-ghost" onClick={() => setRoom(null)}>關閉</button>}>
-          {room.capacity} 人房・{room.floor ?? "—"} 樓・床號 1～{room.capacity}。目前狀態：<b>{room.room_status}</b>
-          <div className="chips" style={{ marginTop: 14 }}>
-            {["可用", "維修", "停用"].map((s) => (
-              <button key={s} className={`chip ${room.room_status === s ? "on" : ""}`} disabled={busy || room.room_status === s} onClick={() => setRoomStatus(s)}>{s}</button>
-            ))}
-          </div>
-          <p className="small" style={{ marginTop: 12 }}>只有「可用」的房間會列入正式媒合；變更狀態不影響已公布的分配結果。</p>
+          {room.capacity} 人房・{room.floor ?? "—"} 樓・床號 1～{room.capacity}・入住 <b>{room.occupied}</b> 人。目前狀態：<b>{room.room_status}</b>
+          {!readOnly && (
+            <div className="chips" style={{ marginTop: 14 }}>
+              {["可用", "維修", "停用"].map((s) => {
+                const blocked = s !== "可用" && room.occupied > 0;
+                return (
+                  <button key={s} className={`chip ${room.room_status === s ? "on" : ""}`} disabled={busy || room.room_status === s || blocked}
+                    style={blocked ? { opacity: .45, cursor: "not-allowed" } : undefined} title={blocked ? "房內有學生入住，不能改為維修或停用" : undefined}
+                    onClick={() => setRoomStatus(s)}>{s}</button>
+                );
+              })}
+            </div>
+          )}
+          {room.occupied > 0 && !readOnly
+            ? <div style={{ marginTop: 12 }}><Callout kind="warn">房內目前有 {room.occupied} 位學生，不能改為維修或停用。</Callout></div>
+            : <p className="small" style={{ marginTop: 12 }}>只有「可用」的房間會列入正式媒合；變更狀態不影響已公布的分配結果。</p>}
         </Modal>
       )}
 

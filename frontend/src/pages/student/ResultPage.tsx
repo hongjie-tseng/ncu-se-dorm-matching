@@ -1,6 +1,7 @@
 // 4.1 查詢分配結果與室友資訊 / 4.2 確認或放棄床位 / 4.3 滿意度
 // 串接：GET /results/mine、POST /results/mine/confirm、/forfeit、/satisfaction {satisfied, reason}
-// 室友資訊只顯示 RoommateProfileDTO 的欄位（不含學號、帳號，也不透露誰睡哪一床）
+// 室友資訊為 RoommateProfileDTO：姓名、系所、年級、床號與問卷（不含學號、帳號）
+// 床位確認期限已過仍未確認者，後端回傳「已放棄」（expired = true）
 import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, post } from "../../api";
@@ -68,6 +69,9 @@ function ResultView({ r, reload }: { r: MyResult; reload: () => void }) {
                     <div key={u} className="cd-box"><b>{v}</b><small>{u}</small></div>
                   ))}
                 </div>
+                {new Date(r.confirm_deadline).toDateString() === new Date().toDateString() && (
+                  <p style={{ marginTop: 10, fontWeight: 700, color: "#ffd36b" }}>注意今日須完成確認！</p>
+                )}
               </>
             )}
           </div>
@@ -75,7 +79,7 @@ function ResultView({ r, reload }: { r: MyResult; reload: () => void }) {
             {beds.map((b) => (
               <div key={b} className={`bed ${b === r.bed_number ? "me" : ""}`}>
                 <div className="row" style={{ gap: 6 }}><Icon name="bed" size={16} />{b} 號床</div>
-                <div style={{ marginTop: 6, fontSize: 14 }}>{b === r.bed_number ? "你" : others.length === r.capacity - 1 ? "室友" : "—"}</div>
+                <div style={{ marginTop: 6, fontSize: 14 }}>{b === r.bed_number ? "你" : others.find((m) => m.bed_number === b)?.display_name ?? "—"}</div>
               </div>
             ))}
           </div>
@@ -96,18 +100,18 @@ function ResultView({ r, reload }: { r: MyResult; reload: () => void }) {
           </div>
         </div>
       )}
-      {status === "已放棄" && <div style={{ marginTop: 18 }}><Callout kind="err">你已放棄此床位。如需協助請洽住宿服務組。</Callout></div>}
+      {status === "已放棄" && <div style={{ marginTop: 18 }}><Callout kind="err">{r.expired ? "你未於床位確認期限內確認，已視為放棄此床位。" : "你已放棄此床位。"}如需協助請洽住宿服務組。</Callout></div>}
 
       <h3 style={{ margin: "26px 0 14px", fontSize: 18 }}>你的室友{others.length === 0 && <span className="small muted">（目前沒有室友）</span>}</h3>
       <div className="grid c3">
         {others.map((m) => {
           const shared = m.interests.filter((x) => r.my_interests.includes(x));
           return (
-            <div key={m.display_name} className="card" style={{ marginTop: 0 }}>
+            <div key={m.bed_number} className="card" style={{ marginTop: 0 }}>
               <div className="row" style={{ gap: 12, marginBottom: 14 }}>
                 <span className="avatar lg" style={{ background: m.same_team ? undefined : "linear-gradient(135deg, var(--teal), #7ee0d2)" }}>{m.display_name[0]}</span>
                 <div>
-                  <b style={{ fontSize: 16 }}>{m.display_name}</b>
+                  <b style={{ fontSize: 16 }}>{m.display_name}</b> <span className="small muted">{m.department}{m.year_level}・{m.bed_number} 號床</span>
                   <div className="mini-tags" style={{ marginTop: 4 }}>
                     {m.same_team ? <span className="tag purple">隊友</span> : <span className="tag teal">新室友</span>}
                     {m.filled_by_leader && <span className="tag gray">問卷由隊長填寫</span>}
@@ -127,7 +131,7 @@ function ResultView({ r, reload }: { r: MyResult; reload: () => void }) {
         })}
       </div>
 
-      {status === "已確認" && (
+      {(r.can_rate || satDone) && (
         <div className="card" style={{ marginTop: 18 }}>
           <div className="card-title">室友配對滿意度 <span className="sub">協助我們改進明年的媒合演算法</span></div>
           {satDone ? (
@@ -146,7 +150,7 @@ function ResultView({ r, reload }: { r: MyResult; reload: () => void }) {
               </div>
               <div className="field" style={{ marginTop: 16 }}>
                 <label>原因{sat === false ? "（必填，200 字內）" : "（選填，200 字內）"}</label>
-                <textarea className="textarea" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：作息時間差很多" />
+                <textarea className="textarea" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
                 <span className="small muted" style={{ textAlign: "right" }}>{reason.length} / 200</span>
               </div>
               <button className="btn btn-primary" disabled={sat === null || busy || (sat === false && !reason.trim())}

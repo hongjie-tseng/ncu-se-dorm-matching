@@ -2,9 +2,10 @@
 // 使用者與角色來自登入時取得的 /api/me；未讀通知數、待審核件數即時向後端查詢
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api, auth } from "../api";
+import { api, auth, qs } from "../api";
 import type { Application, Notification, Role, Schedule } from "../types";
-import { fmt, Icon } from "./ui";
+import { useYear, YearProvider } from "../year";
+import { fmt, Icon, Modal } from "./ui";
 
 type Item = { to: string; label: string; icon: string; short?: string; badgeKey?: "unread" | "pending" };
 const NAV: Record<Role, { group: string; items: Item[] }[]> = {
@@ -54,6 +55,10 @@ export function phaseOf(s: Schedule | null, now = Date.now()) {
 }
 
 export default function Layout() {
+  return <YearProvider><Shell /></YearProvider>;
+}
+
+function Shell() {
   const user = auth.user();
   const role = user?.role ?? null;
   const nav = useNavigate();
@@ -61,10 +66,16 @@ export default function Layout() {
   const [open, setOpen] = useState(false);
   const [badges, setBadges] = useState<{ unread?: number; pending?: number }>({});
   const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const [newYear, setNewYear] = useState<number | null>(null);
+  const Y = useYear();
 
   useEffect(() => { if (!role || !auth.token()) nav("/login", { replace: true }); }, [role, nav]);
   useEffect(() => setOpen(false), [loc.pathname]);
-  useEffect(() => { if (role) api<Schedule | null>("/meta/schedule").then(setSchedule).catch(() => {}); }, [role]);
+  useEffect(() => {   // 管理員看選定年度的期程；其他角色看當學年度
+    if (!role) return;
+    const path = role === "宿舍管理員" ? `/admin/schedule${qs({ year: Y.year })}` : "/meta/schedule";
+    api<Schedule | null>(path).then(setSchedule).catch(() => setSchedule(null));
+  }, [role, Y.year, loc.pathname]);
   useEffect(() => {   // 換頁時更新徽章數字
     if (role === "學生") {
       api<Notification[]>("/notifications").then((l) => setBadges({ unread: l.filter((n) => !n.is_read).length })).catch(() => {});
@@ -98,7 +109,7 @@ export default function Layout() {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark"><Icon name="home" size={20} stroke={2.2} /></div>
-          <div className="brand-name">宿舍適性配對<small>{PORTAL[role]}</small></div>
+          <div className="brand-name">校園宿舍適性配對與室友媒合系統<small>{PORTAL[role]}</small></div>
         </div>
         {groups.map((g) => (
           <div key={g.group}>
@@ -111,10 +122,29 @@ export default function Layout() {
             ))}
           </div>
         ))}
-        <div className="sidebar-foot">
-          <div className="row" style={{ gap: 8, marginBottom: 6 }}><Icon name="calendar" size={16} /><b>{user.academic_year} 學年度</b></div>
-          {role === "學生" ? `申請截止：${fmt(schedule?.application_deadline)}` : `目前階段：${phaseOf(schedule)}`}
-        </div>
+        {role === "宿舍管理員" ? (
+          <div className="sidebar-foot">
+            <div className="row" style={{ gap: 8, marginBottom: 6, flexWrap: "nowrap" }}>
+              <Icon name="calendar" size={16} />
+              <select className="year-select" value={Y.year} onChange={(e) => Y.setYear(+e.target.value)} aria-label="切換學年度">
+                {Y.years.map((y) => (
+                  <option key={y.academic_year} value={y.academic_year}>
+                    {y.academic_year} 學年度{y.is_current ? "（本年度）" : y.is_past ? "（過去）" : "（未來）"}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {Y.isPast ? "過去年度・僅供查詢" : Y.isFuture ? "未來年度・可先設定期程" : `目前階段：${phaseOf(schedule)}`}
+            <button className="year-add" onClick={() => setNewYear(Math.max(...Y.years.map((y) => y.academic_year)) + 1)}>
+              <Icon name="plus" size={14} />新建未來年度
+            </button>
+          </div>
+        ) : (
+          <div className="sidebar-foot">
+            <div className="row" style={{ gap: 8, marginBottom: 6 }}><Icon name="calendar" size={16} /><b>{user.academic_year} 學年度</b></div>
+            {role === "學生" ? `申請截止：${fmt(schedule?.application_deadline)}` : `目前階段：${phaseOf(schedule)}`}
+          </div>
+        )}
       </aside>
       <div className="scrim" onClick={() => setOpen(false)} />
 
@@ -136,6 +166,22 @@ export default function Layout() {
         </header>
         <main className="content"><Outlet /></main>
       </div>
+
+      {newYear !== null && (
+        <Modal title="新建未來年度" onClose={() => setNewYear(null)}
+          actions={<>
+            <button className="btn btn-ghost" onClick={() => setNewYear(null)}>取消</button>
+            <button className="btn btn-primary" disabled={newYear <= Y.current || Y.years.some((y) => y.academic_year === newYear)}
+              onClick={() => { Y.addYear(newYear); setNewYear(null); nav("/admin/schedule"); }}>建立並設定期程</button>
+          </>}>
+          建立後會切換到該年度的「作業期程」，儲存期程後年度即正式建立。
+          <div className="field" style={{ marginTop: 14 }}>
+            <label>學年度（須晚於 {Y.current}）</label>
+            <input className="input" type="number" value={newYear} onChange={(e) => setNewYear(+e.target.value)} />
+          </div>
+          {Y.years.some((y) => y.academic_year === newYear) && <p className="small" style={{ marginTop: 8, color: "var(--red)" }}>此學年度已存在，請直接從左下角切換。</p>}
+        </Modal>
+      )}
 
       {role === "學生" && (
         <nav className="bottom-nav">

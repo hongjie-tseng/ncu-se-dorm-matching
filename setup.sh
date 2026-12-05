@@ -37,6 +37,7 @@ docker compose up -d --build
 step "建立資料表並放入 Demo 資料（情境：$SCENARIO，學生 $STUDENTS 位）"
 docker compose run --rm api python -m scripts.init_db --reset
 docker compose run --rm api python -m scripts.seed_demo --scenario "$SCENARIO" --students "$STUDENTS"
+docker compose run --rm api python -m scripts.seed_history   # 114 學年度歷史資料（管理員切換年度、逐年比較用）
 
 port=$(grep -E '^WEB_PORT=' .env | cut -d= -f2)
 url="http://localhost"; [ "$port" != "80" ] && url="http://localhost:$port"

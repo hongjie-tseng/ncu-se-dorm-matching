@@ -59,7 +59,7 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
         <div className="stack">
           {versions.map((v) => (
             <button key={v.version_id} className={`role-opt ${selId === v.version_id ? "on" : ""}`} onClick={() => pick(v.version_id)}>
-              <span className="ri" style={{ background: v.is_locked ? "#f0eff5" : "var(--primary-50)", color: v.is_locked ? "var(--ink-3)" : "var(--primary)" }}>
+              <span className="ri" style={{ background: v.is_locked ? "#eef2f7" : "var(--primary-50)", color: v.is_locked ? "var(--ink-3)" : "var(--primary)" }}>
                 <Icon name={v.is_locked ? "shield" : "code"} />
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
@@ -82,7 +82,7 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
               </>}
             </div>
           </div>
-          {sel.is_locked && <div style={{ margin: "12px 0" }}><Callout kind="info">此版本已用於正式媒合，參數已鎖定。可修改後按「建立新版本」另存。</Callout></div>}
+          {sel.is_locked && <div style={{ margin: "12px 0" }}><Callout kind="info">此版本已用於正式媒合，參數已鎖定。可於下方按鈕建立副本修改。</Callout></div>}
           {weightWarn && <div style={{ margin: "12px 0" }}><Callout kind="err">主要項目權重 + 次要項目權重應為 1（目前 {(draft.primary_weight + draft.secondary_weight).toFixed(2)}）</Callout></div>}
 
           {showJson ? <div className="code" style={{ marginTop: 12 }}>{JSON.stringify(draft, null, 2)}</div> : PARAM_META.map((g) => (
@@ -115,7 +115,7 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
       {creating && (
         <Modal title="建立新版本" onClose={() => setCreating(false)}
           actions={<><button className="btn btn-ghost" onClick={() => setCreating(false)}>取消</button><button className="btn btn-primary" disabled={!form.code.trim() || busy} onClick={create}>建立</button></>}>
-          新版本會複製 <b>{sel.version_code}</b> 目前畫面上的參數，建立後可再修改。新版本只適用於指定的學年度；正式媒合會使用該學年度最新的版本。
+          新版本會複製 <b>{sel.version_code}</b> 目前畫面上的參數，建立後可再修改。新版本只適用於指定的學年度；正式媒合時，宿舍管理員可從適用該學年度的版本中選擇（預設為最新版本）。
           <div className="stack" style={{ marginTop: 14 }}>
             <div className="field"><label>版本代碼（20 字內）</label><input className="input" maxLength={20} placeholder="例如 v115.3" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></div>
             <div className="field"><label>目標學年度</label><input className="input" type="number" value={form.year} onChange={(e) => setForm({ ...form, year: +e.target.value })} /></div>

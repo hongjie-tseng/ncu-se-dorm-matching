@@ -117,14 +117,21 @@ class TeamService:
 
     def view(self, team: TeamApplication, reply_deadline) -> dict:
         app = self.apps.find_active_by_team(team.team_application_id)
-        names = {sid: s.full_name for sid, s in
-                 self.students.get_many([team.initiator_student_id, *(m.student_id for m in team.members)]).items()}
+        people = self.students.get_many([team.initiator_student_id, *(m.student_id for m in team.members)])
+        leader = people.get(team.initiator_student_id)
+
+        def brief(s):          # 系所＋年級，例如「資管系大一」
+            return f"{s.department}{s.current_year_level}" if s else None
+
         return {
             "team_application_id": team.team_application_id,
             "team_status": team.team_status,
             "leader": team.initiator_student_id,
-            "leader_name": names.get(team.initiator_student_id),
-            "members": [{"student_id": m.student_id, "name": names.get(m.student_id),
+            "leader_name": leader.full_name if leader else None,
+            "leader_brief": brief(leader),
+            "members": [{"student_id": m.student_id,
+                         "name": people[m.student_id].full_name if m.student_id in people else None,
+                         "brief": brief(people.get(m.student_id)),
                          "decision": m.participation_decision,
                          "response_time": m.response_time} for m in team.members],
             "reply_deadline": reply_deadline,

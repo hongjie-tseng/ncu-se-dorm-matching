@@ -154,6 +154,26 @@ def create_team(body: schemas.TeamCreate, user: CurrentUser = Depends(student), 
         return teams.view(team, dl.team_reply_deadline)
 
 
+@router.get("/teams/candidates/{student_id}")
+def team_candidate(student_id: str, user: CurrentUser = Depends(student), uow: UnitOfWork = Depends(get_uow)):
+    """發起組隊時輸入學號，立即查出對方姓名、系所、年級；不符組隊資格時直接回報原因。"""
+    sid = student_id.strip().upper()
+    if sid == user.user_id:
+        raise BusinessError("SELF", "不需要輸入自己的學號")
+    year = current_year()
+    with uow.transaction() as db:                     # 查學籍時會同步 Student 表
+        elig = EligibilityService(db, get_registrar())
+        info, reason = elig.enrollment_problem(sid)
+        if reason is None and info.gender != elig.gender_of(user.user_id):
+            reason = "性別與隊長不同"
+        if reason is None:
+            reason = elig.free_for_team(sid, year)
+        if reason:
+            raise BusinessError("MEMBER_INELIGIBLE", f"無法邀請 {sid}：{reason}")
+        return {"student_id": sid, "name": info.full_name, "department": info.department,
+                "year_level": info.current_year_level}
+
+
 @router.get("/teams/mine")
 def my_teams(user: CurrentUser = Depends(student), uow: UnitOfWork = Depends(get_uow)):
     db, year = uow.session, current_year()
@@ -183,8 +203,9 @@ def reply_invitation(team_id: int, body: schemas.TeamReply, user: CurrentUser = 
 @router.get("/results/mine")
 def my_result(user: CurrentUser = Depends(student), uow: UnitOfWork = Depends(get_uow)):
     db, year = uow.session, current_year()
-    result = ResultService(db).result_of(user.user_id, year)
-    result["confirm_deadline"] = ScheduleService(db).get(year).allocation_confirm_deadline
+    schedule = ScheduleService(db)
+    result = ResultService(db).result_of(user.user_id, year, schedule.in_phase(year, Phase.AFTER_CONFIRM))
+    result["confirm_deadline"] = schedule.get(year).allocation_confirm_deadline
     return result
 
 

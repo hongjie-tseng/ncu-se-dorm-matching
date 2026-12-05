@@ -13,7 +13,7 @@ from app.core.enums import OperationType, Role
 from app.core.errors import BusinessError, Forbidden
 from app.models import AnnualDeadline
 from app.repositories.core import DeadlineRepository, MatchingBatchRepository
-from app.services.common import OperationLogService, now
+from app.services.common import OperationLogService, local_time, now
 
 
 class Phase(str, Enum):
@@ -60,16 +60,25 @@ class ScheduleService:
         if not self.in_phase(year, phase):
             hint = {
                 Phase.TEAM_INITIATE: "可改以個人身分提出住宿申請。",
-                Phase.APPLICATION: f"申請期間：{dl.application_open_at:%Y/%m/%d %H:%M} ～ "
-                                   f"{dl.application_deadline:%Y/%m/%d %H:%M}",
+                Phase.APPLICATION: f"申請期間：{local_time(dl.application_open_at, '%Y/%m/%d %H:%M')} ～ "
+                                   f"{local_time(dl.application_deadline, '%Y/%m/%d %H:%M')}",
             }.get(phase)
             raise Forbidden("NOT_IN_PERIOD", f"目前不在「{phase.value}」期間", hint)
         return dl
+
+    def known_years(self, current: int) -> list[dict]:
+        """有作業期程、申請或正式批次的學年度（含當學年度），新到舊。"""
+        years = set(self.repo.years()) | set(self.batches.years()) | {current}
+        return [{"academic_year": y, "is_current": y == current, "is_past": y < current,
+                 "has_schedule": self.repo.get(y) is not None, "published": self.batches.exists_published(y)}
+                for y in sorted(years, reverse=True)]
 
     # ------------------------------------------------------------ 7.5 設定
     def set_schedule(self, year: int, admin_id: str, values: dict) -> AnnualDeadline:
         v = values
         errors = []
+        if v["team_initiate_deadline"] < v["application_open_at"]:
+            errors.append("組隊發起期限不可早於住宿申請開放時間")
         if not v["team_initiate_deadline"] < v["team_reply_deadline"]:
             errors.append("組隊發起期限須早於組隊回覆期限")
         if not v["team_reply_deadline"] < v["application_deadline"]:

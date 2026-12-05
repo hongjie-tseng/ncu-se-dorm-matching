@@ -1,13 +1,14 @@
 // 3.3 申請與組隊狀態（學生端首頁）
-// 串接：GET /applications/mine、GET /teams/mine、GET /results/mine、GET /notifications、GET /meta/schedule
-import { useEffect, useState } from "react";
+// 串接：GET /applications/mine、GET /teams/mine、GET /results/mine、GET /notifications、GET /meta/schedule、GET /meta/options
+import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError, auth } from "../../api";
 import { fmt, Icon, Loading, StatusTag } from "../../components/ui";
-import type { Application, MyResult, Notification, Schedule, Team } from "../../types";
+import { LIFESTYLE_LABELS } from "../../constants";
+import type { Application, MyResult, Notification, Options, Schedule, Team } from "../../types";
 import { Tl } from "./TeamPage";
 
-type Data = { apps: Application[]; teams: Team[]; notes: Notification[]; schedule: Schedule | null; result: MyResult | null };
+type Data = { apps: Application[]; teams: Team[]; notes: Notification[]; schedule: Schedule | null; result: MyResult | null; opts: Options | null };
 
 export default function StatusPage() {
   const nav = useNavigate();
@@ -19,8 +20,8 @@ export default function StatusPage() {
     setErr(null);
     Promise.all([
       api<Application[]>("/applications/mine"), api<Team[]>("/teams/mine"), api<Notification[]>("/notifications"),
-      api<Schedule | null>("/meta/schedule"), api<MyResult>("/results/mine").catch(() => null),
-    ]).then(([apps, teams, notes, schedule, result]) => setD({ apps, teams, notes, schedule, result })).catch((e) => setErr(e as ApiError));
+      api<Schedule | null>("/meta/schedule"), api<MyResult>("/results/mine").catch(() => null), api<Options>("/meta/options").catch(() => null),
+    ]).then(([apps, teams, notes, schedule, result, opts]) => setD({ apps, teams, notes, schedule, result, opts })).catch((e) => setErr(e as ApiError));
   };
   useEffect(load, []);
 
@@ -73,6 +74,22 @@ export default function StatusPage() {
                 <div className="small muted" style={{ marginBottom: 8 }}>宿舍志願</div>
                 <div className="row">
                   {app.preferences.map((p) => <span key={p.preference_rank} className={`tag ${p.preference_rank === 1 ? "purple" : "gray"}`}>{p.preference_rank}. {p.dormitory_name}</span>)}
+                </div>
+                {app.lifestyle && (
+                  <>
+                    <div className="small muted" style={{ margin: "16px 0 8px" }}>生活習慣{app.kind === "組隊" && "（全隊共用）"}</div>
+                    <dl className="kv" style={{ fontSize: 13.5, gridTemplateColumns: "auto 1fr", margin: 0 }}>
+                      {Object.entries(LIFESTYLE_LABELS).map(([k, label]) => (
+                        <Fragment key={k}><dt>{label.replace(/（.*）/, "")}</dt><dd>{app.lifestyle?.[k] ?? "—"}</dd></Fragment>
+                      ))}
+                    </dl>
+                  </>
+                )}
+                <div className="small muted" style={{ margin: "16px 0 8px" }}>興趣</div>
+                <div className="mini-tags" style={{ marginTop: 0 }}>
+                  {app.interests.map((i) => (
+                    <span key={i.interest_id} className="tag gray">{d.opts?.interests.find((x) => x.interest_id === i.interest_id)?.interest_name ?? `#${i.interest_id}`}</span>
+                  ))}
                 </div>
               </>
             ) : (
@@ -138,8 +155,12 @@ function heroOf({ app, team, isLeader, result, inApply, schedule }: {
 }): { title: string; desc: string; action?: { label: string; to: string } } {
   if (result) {
     const left = Math.max(0, Math.ceil((+new Date(result.confirm_deadline) - Date.now()) / 864e5));
+    const today = new Date(result.confirm_deadline).toDateString() === new Date().toDateString();
     if (result.allocation_status === "待確認") {
-      return { title: "你的分配結果已公布 🎉", desc: `請在 ${fmt(result.confirm_deadline)} 前確認床位，還有 ${left} 天。`, action: { label: "查看結果", to: "/student/result" } };
+      return { title: "你的分配結果已公布 🎉", desc: `請在 ${fmt(result.confirm_deadline)} 前確認床位，${today ? "注意今日須完成確認！" : `還有 ${left} 天。`}`, action: { label: "查看結果", to: "/student/result" } };
+    }
+    if (result.expired) {
+      return { title: "床位已視為放棄", desc: `你未於 ${fmt(result.confirm_deadline)} 前確認床位，系統已視為放棄。`, action: { label: "查看結果", to: "/student/result" } };
     }
     return { title: `床位${result.allocation_status}`, desc: `${result.dormitory_name} ${result.room_number} 室 ${result.bed_number} 號床`, action: { label: "查看結果", to: "/student/result" } };
   }
@@ -168,12 +189,12 @@ function timeline({ app, team, result, schedule }: { app: Application | null; te
     done: app?.review_status === "核准", cur: app?.review_status === "待審核" });
   items.push({ title: "宿舍媒合", desc: result ? "結果已公布" : "申請截止並審核完成後執行", done: !!result, cur: app?.review_status === "核准" && !result });
   items.push({ title: "確認床位", desc: `${fmt(schedule?.allocation_confirm_deadline)} 截止`, done: !!result && result.allocation_status !== "待確認", cur: result?.allocation_status === "待確認" });
-  items.push({ title: "填寫滿意度", desc: result?.satisfaction ? `已填寫：${result.satisfaction}` : "確認床位後即可填寫", done: !!result?.satisfaction, cur: result?.allocation_status === "已確認" && !result.satisfaction });
+  items.push({ title: "填寫滿意度", desc: result?.satisfaction ? `已填寫：${result.satisfaction}` : "確認或放棄床位後即可填寫", done: !!result?.satisfaction, cur: !!result?.can_rate && !result.satisfaction });
   return items;
 }
 
 const Mini = ({ label, value }: { label: string; value: string }) => (
-  <div style={{ background: "#faf9fe", borderRadius: 12, padding: "12px 14px" }}>
+  <div style={{ background: "#f6f9fd", borderRadius: 12, padding: "12px 14px" }}>
     <div className="small muted">{label}</div><b style={{ fontSize: 14.5 }}>{value}</b>
   </div>
 );

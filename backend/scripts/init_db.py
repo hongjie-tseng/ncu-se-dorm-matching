@@ -10,8 +10,9 @@ from app import models  # noqa: F401  註冊所有模型
 from app.core.database import MATCH_SCHEMA, Base, engine
 from app.models import Interest, MatchingBatch, MatchingResult
 
-INTERESTS = ["運動", "追星", "聽音樂", "遊戲", "跳舞", "閱讀", "賽事追蹤", "手作", "夜生活", "社交活動",
-             "表演與視覺藝術類"]
+# 名稱依文件 B（interest_name 欄位說明）；id 固定 1～11，申請資料只存 id，改名稱不影響既有申請
+INTERESTS = ["運動(打籃球、棒球...)", "追星", "聽音樂", "遊戲", "跳舞", "閱讀", "賽事追蹤", "手作", "夜生活", "社交活動",
+             "表演與視覺藝術類(繪畫、攝影、樂器演奏、歌唱、戲劇表演)"]
 
 APPEND_ONLY_TRIGGER = """
 CREATE OR REPLACE FUNCTION forbid_oplog_change() RETURNS trigger AS $$
@@ -52,6 +53,9 @@ def main() -> None:
         if not conn.execute(text("SELECT 1 FROM interest LIMIT 1")).first():
             conn.execute(Interest.__table__.insert(),
                          [{"interest_id": i, "interest_name": n} for i, n in enumerate(INTERESTS, start=1)])
+        else:   # 已建好的資料庫：同步興趣名稱（重跑 init_db 即可，不需 --reset）
+            for i, n in enumerate(INTERESTS, start=1):
+                conn.execute(text("UPDATE interest SET interest_name = :n WHERE interest_id = :i"), {"n": n, "i": i})
     print("資料庫初始化完成")
 
 

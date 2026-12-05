@@ -12,6 +12,7 @@ from app.repositories.core import DeadlineRepository, DormitoryRepository
 from app.services.admin_services import AllocationQueryService, DormitoryService, ReviewService
 from app.services.analysis_services import AlgorithmVersionService, SatisfactionStatsService
 from app.services.common import NotificationService, OperationLogService, current_year
+from app.services.deadline_scan import auto_approve_pending
 from app.services.matching.job_service import MatchingJobService
 from app.services.matching.loader import load_rooms
 from app.services.matching.simulation_service import SimulationService
@@ -70,19 +71,30 @@ def create_room(dormitory_id: int, body: schemas.RoomIn, _: CurrentUser = Depend
 
 
 @admin.get("/dormitories/{dormitory_id}/rooms", response_model=list[schemas.RoomOut])
-def list_rooms(dormitory_id: int, _: CurrentUser = Depends(ADMIN), uow: UnitOfWork = Depends(get_uow)):
-    return DormitoryService(uow.session).list_rooms(dormitory_id)
+def list_rooms(dormitory_id: int, year: Optional[int] = None, _: CurrentUser = Depends(ADMIN),
+               uow: UnitOfWork = Depends(get_uow)):
+    return DormitoryService(uow.session).list_rooms(dormitory_id, year or current_year())
 
 
 @admin.patch("/rooms/{room_id}", response_model=schemas.RoomOut)
 def patch_room(room_id: int, status: str, _: CurrentUser = Depends(ADMIN), uow: UnitOfWork = Depends(get_uow)):
     with uow.transaction() as db:
-        return DormitoryService(db).update_room_status(room_id, status)
+        svc = DormitoryService(db)
+        room = svc.update_room_status(room_id, status, current_year())
+        return {**schemas.RoomOut.model_validate(room).model_dump(), "occupied": svc.occupied_of(room.room_id,
+                                                                                              current_year())}
 
 
 @admin.get("/bed-usage")
-def bed_usage(_: CurrentUser = Depends(ADMIN), uow: UnitOfWork = Depends(get_uow)):
-    return DormitoryService(uow.session).get_bed_usage(current_year())
+def bed_usage(year: Optional[int] = None, _: CurrentUser = Depends(ADMIN), uow: UnitOfWork = Depends(get_uow)):
+    return DormitoryService(uow.session).get_bed_usage(year or current_year())
+
+
+# ======================================================== 學年度切換（管理員）
+@admin.get("/years")
+def years(_: CurrentUser = Depends(ADMIN), uow: UnitOfWork = Depends(get_uow)):
+    """有資料（期程、申請或批次）的學年度＋當學年度；過去年度僅供查詢。"""
+    return ScheduleService(uow.session).known_years(current_year())
 
 
 # ======================================================== 7.1 審核
@@ -118,9 +130,13 @@ def formal_batches(year: Optional[int] = None, _: CurrentUser = Depends(ADMIN), 
 
 
 @admin.post("/matching", status_code=202)
-def start_formal(user: CurrentUser = Depends(ADMIN), uow: UnitOfWork = Depends(get_uow)):
+def start_formal(body: Optional[schemas.FormalMatchingIn] = None, user: CurrentUser = Depends(ADMIN),
+                 uow: UnitOfWork = Depends(get_uow)):
+    year = current_year()
     with uow.transaction() as db:
-        batch_id = MatchingJobService(db).prepare_batch(current_year(), user.user_id, user.role).batch_id
+        auto_approve_pending(db, year)            # 申請已截止仍待審核 → 先由系統自動核准（排程可能還沒掃到）
+        batch_id = MatchingJobService(db).prepare_batch(
+            year, user.user_id, user.role, body.version_id if body else None).batch_id
     dispatch_matching(batch_id, MatchingMode.FORMAL)
     return {"batch_id": batch_id}
 
@@ -168,8 +184,11 @@ def get_schedule(year: Optional[int] = None, _: CurrentUser = Depends(ADMIN), uo
 @admin.put("/schedule", response_model=schemas.ScheduleOut)
 def set_schedule(body: schemas.ScheduleIn, year: Optional[int] = None, user: CurrentUser = Depends(ADMIN),
                  uow: UnitOfWork = Depends(get_uow)):
+    year = year or current_year()
+    if year < current_year():
+        raise BusinessError("PAST_YEAR", f"{year} 學年度為過去年度，僅供查詢，不能修改期程")
     with uow.transaction() as db:
-        return ScheduleService(db).set_schedule(year or current_year(), user.user_id, body.model_dump())
+        return ScheduleService(db).set_schedule(year, user.user_id, body.model_dump())
 
 
 # ======================================================== 8.1 版本

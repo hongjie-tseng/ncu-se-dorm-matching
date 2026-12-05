@@ -1,24 +1,31 @@
 // 7.1 申請查詢與審核
-// 串接：GET /admin/applications、POST /admin/applications/{id}/review {approve, reason}
+// 串接：GET /admin/applications?year=、POST /admin/applications/{id}/review {approve, reason}
+// 審核只在當學年度、住宿申請截止前進行；截止時仍待審核的申請由系統自動核准（後端排程）
 import { useMemo, useState } from "react";
-import { ApiError, post } from "../../api";
-import { Drawer, ErrorBox, fmt, Icon, Loading, PageHead, StatusTag, useToast } from "../../components/ui";
+import { ApiError, post, qs } from "../../api";
+import { Callout, Drawer, ErrorBox, fmt, Icon, Loading, PageHead, StatusTag, useToast } from "../../components/ui";
 import { LIFESTYLE_LABELS } from "../../constants";
 import { useApi } from "../../hooks";
 import type { Application, Options, Schedule } from "../../types";
+import { useYear, yearNote } from "../../year";
 
 type App = Application;
 
 export default function ApplicationsPage() {
-  const { data, error: loadErr, reload, loading } = useApi<Application[]>("/admin/applications");
-  const { data: schedule } = useApi<Schedule | null>("/meta/schedule");
+  const Y = useYear();
+  const { data, error: loadErr, reload, loading } = useApi<Application[]>(`/admin/applications${qs({ year: Y.year })}`);
+  const { data: schedule } = useApi<Schedule | null>(`/admin/schedule${qs({ year: Y.year })}`);
   const { data: opts } = useApi<Options>("/meta/options");
   if (!data) return <Loading error={loadErr} onRetry={reload} />;
-  return <ApplicationsView apps={data} reload={reload} loading={loading} schedule={schedule} opts={opts} />;
+  const closed = !!schedule && Date.now() > +new Date(schedule.application_deadline);
+  const note = yearNote(Y) ?? (closed ? `住宿申請已於 ${fmt(schedule!.application_deadline)} 截止，截止時仍待審核的申請已由系統自動核准，不能再審核。` : null);
+  return <ApplicationsView key={Y.year} apps={data} reload={reload} loading={loading} schedule={schedule} opts={opts}
+    canReview={Y.isCurrent && !closed} note={note} />;
 }
 
-function ApplicationsView({ apps, reload, loading, schedule, opts }: {
+function ApplicationsView({ apps, reload, loading, schedule, opts, canReview, note }: {
   apps: Application[]; reload: () => void; loading: boolean; schedule: Schedule | null; opts: Options | null;
+  canReview: boolean; note: string | null;
 }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("全部");
@@ -57,12 +64,18 @@ function ApplicationsView({ apps, reload, loading, schedule, opts }: {
     }
   };
   const toggle = (id: number) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
+  // 表頭全選：一次勾選目前篩選結果中所有「待審核」的申請；再點一次全部取消
+  const pendingRows = rows.filter((a) => a.review_status === "待審核").map((a) => a.application_id);
+  const allSel = pendingRows.length > 0 && pendingRows.every((id) => sel.includes(id));
+  const someSel = pendingRows.some((id) => sel.includes(id));
+  const toggleAll = () => setSel(allSel ? sel.filter((id) => !pendingRows.includes(id)) : [...new Set([...sel, ...pendingRows])]);
 
   return (
     <>
       <PageHead title="申請查詢與審核" desc={schedule ? `${schedule.academic_year} 學年度・申請截止 ${fmt(schedule.application_deadline)}` : "尚未設定作業期程"}
         right={<button className="btn btn-ghost" onClick={reload} disabled={loading}><Icon name="refresh" size={18} />重新整理</button>} />
       {error && <div style={{ marginBottom: 16 }}><ErrorBox e={error} /></div>}
+      {note && <div className="year-banner"><Callout kind="warn">{note}</Callout></div>}
 
       <div className="grid c4" style={{ marginBottom: 18 }}>
         <Stat icon="form" label="申請總數" value={apps.length} bg="var(--primary-50)" fg="var(--primary)" />
@@ -82,7 +95,7 @@ function ApplicationsView({ apps, reload, loading, schedule, opts }: {
           <Sel value={kind} set={setKind} opts={["全部", "個人", "組隊"]} label="方式" />
         </div>
 
-        {pendingSel.length > 0 && (
+        {canReview && pendingSel.length > 0 && (
           <div className="row between" style={{ background: "var(--primary-50)", borderRadius: 12, padding: "10px 14px", marginBottom: 14 }}>
             <b className="small" style={{ color: "var(--primary)" }}>已選取 {pendingSel.length} 筆待審核申請</b>
             <div className="row">
@@ -95,13 +108,17 @@ function ApplicationsView({ apps, reload, loading, schedule, opts }: {
         <div className="table-wrap to-cards">
           <table className="table">
             <thead><tr>
-              <th style={{ width: 40 }}></th><th>申請編號</th><th>學生</th><th>系所</th><th>性別</th><th>方式</th><th>送出時間</th><th>宿舍志願</th><th>狀態</th><th></th>
+              <th style={{ width: 40 }}>
+                {canReview && <input type="checkbox" style={{ accentColor: "var(--primary)", width: 16, height: 16 }} aria-label="全選待審核"
+                  title="全選目前列表中的待審核申請" disabled={pendingRows.length === 0} checked={allSel}
+                  ref={(el) => { if (el) el.indeterminate = someSel && !allSel; }} onChange={toggleAll} />}
+              </th><th>申請編號</th><th>學生</th><th>系所</th><th>性別</th><th>方式</th><th>送出時間</th><th>宿舍志願</th><th>狀態</th><th></th>
             </tr></thead>
             <tbody>
               {rows.map((a) => (
                 <tr key={a.application_id} className={sel.includes(a.application_id) ? "sel" : ""}>
-                  <td><input type="checkbox" style={{ accentColor: "var(--primary)", width: 16, height: 16 }} disabled={a.review_status !== "待審核"}
-                    checked={sel.includes(a.application_id)} onChange={() => toggle(a.application_id)} /></td>
+                  <td>{canReview && <input type="checkbox" style={{ accentColor: "var(--primary)", width: 16, height: 16 }} disabled={a.review_status !== "待審核"}
+                    checked={sel.includes(a.application_id)} onChange={() => toggle(a.application_id)} />}</td>
                   <td className="muted">#{a.application_id}</td>
                   <td><div className="row" style={{ gap: 10, flexWrap: "nowrap" }}><span className="avatar">{a.applicant_name[0]}</span><div><b>{a.applicant_name}</b><div className="small muted">{a.application_student_id}</div></div></div></td>
                   <td>{a.department}</td>
@@ -110,7 +127,7 @@ function ApplicationsView({ apps, reload, loading, schedule, opts }: {
                   <td className="muted">{fmt(a.submitted_at)}</td>
                   <td className="small">{a.preferences.map((p) => p.dormitory_name).join(" › ")}</td>
                   <td><StatusTag s={a.review_status} /></td>
-                  <td><button className="btn btn-ghost btn-sm" onClick={() => setOpen(a)}>{a.review_status === "待審核" ? "審核" : "檢視"}</button></td>
+                  <td><button className="btn btn-ghost btn-sm" onClick={() => setOpen(a)}>{canReview && a.review_status === "待審核" ? "審核" : "檢視"}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -135,7 +152,7 @@ function ApplicationsView({ apps, reload, loading, schedule, opts }: {
 
       {open && (
         <Drawer title={<>申請 #{open.application_id}</>} onClose={() => { setOpen(null); setRejecting(false); }}
-          footer={open.review_status === "待審核" ? (rejecting ? (
+          footer={canReview && open.review_status === "待審核" ? (rejecting ? (
             <>
               <button className="btn btn-ghost" onClick={() => setRejecting(false)}>返回</button>
               <button className="btn btn-danger" disabled={!reason.trim() || busy} onClick={() => review([open.application_id], false, reason.trim())}>確認駁回</button>
@@ -161,7 +178,7 @@ function ApplicationsView({ apps, reload, loading, schedule, opts }: {
             {open.lifestyle && Object.entries(LIFESTYLE_LABELS).map(([k, label]) => (
               <span key={k} style={{ display: "contents" }}><dt>{label.replace(/（.*）/, "")}</dt><dd>{open.lifestyle?.[k]}</dd></span>
             ))}
-            {open.reviewed_at && <><dt>審核時間</dt><dd>{fmt(open.reviewed_at)}（{open.reviewed_by_admin}）</dd></>}
+            {open.reviewed_at && <><dt>審核時間</dt><dd>{fmt(open.reviewed_at)}（{open.reviewed_by_admin === "SYSTEM" ? "截止時系統自動核准" : open.reviewed_by_admin}）</dd></>}
             {open.rejection_reason && <><dt>駁回原因</dt><dd style={{ color: "var(--red)" }}>{open.rejection_reason}</dd></>}
           </dl>
           {rejecting && (
