@@ -69,7 +69,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        # 來源 IP：經 Cloudflare Tunnel 時用 CF-Connecting-IP（由 Cloudflare 設定，使用者無法偽造）；
+        # 來源 IP：前面有 CDN 或反向代理時，用它設定的 CF-Connecting-IP；
         # 只經過 Nginx 時用 X-Forwarded-For 的第一個位址；否則所有使用者會共用同一個 rate limit
         fwd = request.headers.get("X-Forwarded-For", "")
         client = (request.headers.get("CF-Connecting-IP", "").strip() or fwd.split(",")[0].strip()
