@@ -2,7 +2,7 @@
 # - 後端程式碼直接掛進容器：改 backend/ 的程式或測試，存檔就生效，不用重建 image
 # - api 自動重新載入；worker／beat 改了程式要 docker compose restart worker beat
 # - 資料庫開放本機 5432 埠，方便用 DBeaver、pgAdmin 等工具查看（帳號 dorm，密碼見根目錄 .env）
-# 伺服器（例如 i3）不要使用這個檔案。
+# 伺服器不要使用這個檔案。
 services:
   api:
     volumes: ["./backend:/srv"]

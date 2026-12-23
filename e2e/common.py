@@ -7,6 +7,8 @@ from playwright.sync_api import Browser, Page, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT.parent / "docs" / "F測試紀錄"
+for _d in ("screenshots", "results", "videos"):          # 乾淨環境第一次執行時先建立輸出資料夾
+    (OUT / _d).mkdir(parents=True, exist_ok=True)
 BASE = os.environ.get("E2E_BASE_URL", "http://localhost:8090")
 COMPOSE = ["docker", "compose", "-p", "dormtest", "-f", "docker-compose.yml", "-f", "e2e/docker-compose.test.yml"]
 PASSWORDS = {"admin": "admin123", "dev": "dev123"}

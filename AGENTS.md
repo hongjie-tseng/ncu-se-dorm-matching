@@ -1,7 +1,7 @@
 # AGENTS.md：給 AI coding agent 的規則
 
 「校園宿舍適性配對與室友媒合系統」（軟體工程期末專案）。回覆使用者請用**繁體中文**。
-本機開發與寫測試見 `DEVELOPMENT.md`；部署見 `README.md`；程式與文件對照、引擎做法、文件矛盾見 `docs/實作說明.md`。
+本機開發與寫測試見 `DEVELOPMENT.md`；部署見 `docs/DEPLOYMENT.md`；程式與文件對照、引擎做法、文件矛盾見 `docs/實作說明.md`。
 
 ## 指令
 

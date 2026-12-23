@@ -1,220 +1,201 @@
 # 校園宿舍適性配對與室友媒合系統
 
-軟體工程期末專案。依 A（專案管理）、B（需求分析）、C（軟體設計）、D（物件設計）文件實作。
+**🎬 系統 Demo 影片：<https://youtu.be/givslQGjyqc>**（完整流程：組隊 → 申請 → 審核 → 媒合 → 確認床位 → 滿意度分析）
 
-- **前端**：React 18 + Vite + TypeScript（學生端、宿舍管理員後台、開發者控制台）
-- **後端**：FastAPI（Controller／Service／Repository）+ SQLAlchemy
-- **資料庫**：PostgreSQL（正式資料在 `public`，測試媒合在 `sim` schema）
-- **背景工作**：Redis + Celery Worker／Beat（正式／測試媒合、期限掃描）
-- **入口**：Nginx（託管前端、轉發 `/api`）
+依學生的生活習慣、興趣與宿舍志願自動分配床位和室友的網頁系統，涵蓋「申請 → 媒合 → 確認 → 改善」的完整流程。
+國立中央大學 115 學年度軟體工程期末專案，第七組。
 
-- **組員在自己電腦開發、寫測試：看 [DEVELOPMENT.md](DEVELOPMENT.md)（一鍵安裝 `setup.ps1`／`setup.sh`）**
-- 程式與文件的對照、媒合引擎做法、文件需要修正的地方：[docs/實作說明.md](docs/實作說明.md)
+![登入頁](docs/images/login.png)
 
----
+## 解決什麼問題
 
-## 一、資料夾結構
+宿舍床位多半依申請先後或抽籤決定，學生入住後才發現作息不合；想同住的 2～4 人隊伍又不能拆散，人工很難排進 1、2、4 人房。本系統把這件事變成可重現、可檢驗的媒合流程：
 
+- **媒合效果可以量化**：同一份 300 人模擬資料，和「隨機挑室友」（執行 100 次取平均）相比：
+
+  | 指標 | 媒合演算法 | 隨機分配 |
+  |---|---|---|
+  | 分到第一志願宿舍 | **80%** | 33% |
+  | 室友平均相容度（0～1） | **0.35** | 0.21 |
+  | 有不相容室友的房間 | **0 間** | 平均 18 間 |
+
+  ![媒合成效比較](docs/images/comparison.png)
+
+- **硬性限制一定成立**：性別分宿、房間容量、隊伍同房，分配結果由獨立的驗證器逐條檢查後才能公布。
+- **結果可重現**：引擎不使用亂數，每次媒合都保存完整參數；同樣的輸入必定得到同樣的分配。
+
+> 畫面與數據中的學生、申請與問卷都是系統模擬產生，不是真實學生資料。
+
+## 功能
+
+| 角色 | 主要功能 |
+|---|---|
+| 學生 | 個人或組隊申請、宿舍志願與偏好問卷、查看床位與室友、確認或放棄床位、滿意度回饋、站內通知 |
+| 宿舍管理員 | 申請審核、作業期程、宿舍與房床管理、執行正式媒合並公布、分配狀態、操作紀錄、滿意度統計 |
+| 開發者 | 演算法版本與參數、模擬資料產生、測試媒合（附隨機分配對照）、執行紀錄 |
+
+| 學生：分配結果與室友 | 管理員：媒合品質報告 |
+|---|---|
+| ![分配結果](docs/images/student-result.png) | ![品質報告](docs/images/admin-matching.png) |
+| **學生：組隊** | **管理員：宿舍與房床** |
+| ![組隊](docs/images/student-team.png) | ![宿舍與房床](docs/images/admin-dorms.png) |
+
+學生端支援手機操作：
+
+<img src="docs/images/mobile-result.png" alt="手機版分配結果" width="260">
+
+## 快速開始
+
+只需要安裝並啟動 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，不必另外安裝 Python、Node.js 或 PostgreSQL。
+
+<!-- setup-start -->
+在專案根目錄（有 `docker-compose.yml` 的資料夾）開啟終端機，執行其中一行：
+<!-- setup-end -->
+
+```powershell
+# Windows（PowerShell）
+powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
-├─ backend/            FastAPI 後端、媒合引擎、資料庫腳本、單元測試
-│   ├─ app/            api（Controller）、services（業務規則）、repositories（SQL）、models、adapters（外部系統）
-│   ├─ scripts/        init_db.py（建表／重置）、seed_demo.py（Demo 假資料）
-│   └─ tests/          媒合引擎、驗證器、模擬器測試
-├─ frontend/           React 前端（src/pages 依角色分 student／admin／dev）
-├─ deploy/nginx.conf   Nginx 設定
-├─ docs/               實作說明、ERD、架構圖、循序圖
-├─ docker-compose.yml  db、redis、api、worker、beat、web 六個服務
-├─ .env.example        給 docker compose 用（資料庫密碼、網站連接埠）
-└─ backend/.env.example 後端設定（JWT、模擬帳號密碼…）
-```
-
-## 二、本機執行（Windows／Mac 用 Docker Desktop）
-
-> 開發用最快的方式是執行 `setup.ps1`（Windows）或 `setup.sh`，詳見 [DEVELOPMENT.md](DEVELOPMENT.md)。以下是手動步驟。
-
-需要：Docker Desktop。第一次：
 
 ```bash
-cp .env.example .env
-cp backend/.env.example backend/.env
-# 編輯 backend/.env，把 JWT_SECRET 換成一組隨機長字串
-
-docker compose up -d --build                                  # 第一次約需數分鐘
-docker compose run --rm api python -m scripts.init_db --reset
-docker compose run --rm api python -m scripts.seed_demo
+# macOS／Linux
+bash setup.sh
 ```
 
-打開 **http://localhost** 就能使用。API 文件在 http://localhost:8000/docs。
+腳本會建立設定檔、建置並啟動六個服務、建立資料表並放入示範資料。第一次約需 5～10 分鐘，看到「完成！」後打開 **<http://localhost>**。
+如果 80 埠被占用，腳本會改用 <http://localhost:8080>，實際網址以腳本最後顯示的為準。
 
 ### 測試帳號
 
-密碼由「模擬校內 Portal」驗證（設定在 `backend/.env` 的 `MOCK_*_PASSWORD`），本系統資料庫不存密碼。
-
-| 身分 | 帳號 | 密碼 | 說明 |
-|---|---|---|---|
-| 學生 | `115000001` | `student123` | 申請期間情境下尚未申請，可示範申請與組隊 |
-| 宿舍管理員 | `admin` | `admin123` | 審核、期程、正式媒合、分配狀態、統計 |
-| 開發者 | `dev` | `dev123` | 演算法版本、測試媒合、執行紀錄 |
-
-- 其他學生：任何 `115000001`～`115000300` 的學號，密碼都是 `student123`。
-- 學號尾數**奇數為男、偶數為女**；組隊只能找同性別的同學（例如 115000001 可邀請 115000003、115000005）。
-- `115000001`～`115000010` 在「申請期間」情境下不會有任何申請或隊伍，專門用來現場示範。
-- 開頭是 `G`（已畢業）或 `X`（休學）的學號會被拒絕登入，例如 `G15000001`。
-
-### Demo 情境與重置
-
-```bash
-# 重置成「申請期間」：組隊、申請都開放；約六成已核准、三成待審核
-docker compose run --rm api python -m scripts.init_db --reset
-docker compose run --rm api python -m scripts.seed_demo
-
-# 重置成「可媒合」：申請已截止、全部審核完成，管理員可直接到「正式媒合」執行
-docker compose run --rm api python -m scripts.init_db --reset
-docker compose run --rm api python -m scripts.seed_demo --scenario matching
-
-# 學生人數（預設 300，需少於總床位 750）
-docker compose run --rm api python -m scripts.seed_demo --students 400
-```
-
-宿舍為男一舍、男二舍、男三舍、女一舍、女二舍、女三舍，每棟 5 層、每層 8 間（01–05 為 4 人房、06–07 為 2 人房、08 為 1 人房），共 750 床，一定多於學生人數。
-
-**完整 Demo 流程**（申請期間情境）：學生 115000001 邀請 115000003、115000005 組隊 → 兩人登入同意 → 115000001 送出住宿申請 → 管理員審核 → 管理員到「作業期程」把住宿申請截止改到現在之前，並審核完所有待審核申請 → 「正式媒合」執行、檢視品質報告、公布 → 學生查看結果、確認床位、填滿意度。
-
-### 前端開發模式（改程式後畫面即時更新）
-
-```bash
-cd frontend
-npm install
-npm run dev          # http://localhost:5173，/api 自動轉發到 http://localhost:8000
-```
-
-改了後端程式要重建：`docker compose up -d --build api worker beat`。
-
-### 測試
-
-```bash
-docker compose exec api python -m pytest -q     # 媒合引擎、驗證器、模擬器單元測試
-cd frontend && npm run build                    # 前端型別檢查＋打包
-```
-
-## 三、上傳到 GitHub
-
-`.gitignore` 已排除 `.env`、`backend/.env`、`node_modules`、`dist`，**密碼與金鑰不會被上傳**。
-
-```bash
-git init
-git add .
-git status            # 確認清單裡沒有 .env、backend/.env、node_modules
-git commit -m "第一版：前後端串接完成"
-git branch -M main
-git remote add origin https://github.com/<帳號>/<repo>.git
-git push -u origin main
-```
-
-## 四、部署到伺服器（例如 i3 主機）
-
-以下以 **Ubuntu 22.04／24.04** 為例；其他 Linux 只有安裝 Docker 的指令不同。
-
-### 1. 安裝 Docker 與 Git（只需一次）
-
-```bash
-sudo apt update && sudo apt install -y git curl
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker $USER        # 之後登出再登入，就不用每次打 sudo
-docker compose version               # 確認有 Docker Compose v2
-```
-
-### 2. 取得程式並設定
-
-```bash
-git clone https://github.com/<帳號>/<repo>.git dorm
-cd dorm
-cp .env.example .env
-cp backend/.env.example backend/.env
-```
-
-編輯兩個 `.env`（`nano .env`、`nano backend/.env`），**一定要改**：
-
-| 檔案 | 設定 | 說明 |
+| 角色 | 帳號 | 密碼 |
 |---|---|---|
-| `backend/.env` | `JWT_SECRET` | 隨機長字串：`python3 -c "import secrets;print(secrets.token_urlsafe(48))"` |
-| `.env` | `POSTGRES_PASSWORD` | 資料庫密碼，換成自己的 |
-| `backend/.env` | `DATABASE_URL` | 把裡面的 `dorm:dorm@` 改成 `dorm:<上面的密碼>@` |
-| `backend/.env` | `MOCK_*_PASSWORD` | Demo 帳號密碼，可依需要修改 |
-| `.env` | `WEB_PORT` | 80 被其他程式占用時改成 8080 |
+| 學生 | `115000001`（可用 `115000001`～`115000300`） | `student123` |
+| 宿舍管理員 | `admin` | `admin123` |
+| 開發者 | `dev` | `dev123` |
 
-> 資料庫第一次啟動後才改 `POSTGRES_PASSWORD` 不會生效（密碼存在資料庫裡）。要改請先 `docker compose down -v` 清掉資料庫再啟動。
+學號尾數奇數為男、偶數為女，只能和同性別的同學組隊。`115000001`～`115000010` 一開始沒有申請也沒有隊伍，適合操作示範。
 
-### 3. 啟動並建立資料
+### 建議的體驗路線
 
-```bash
-docker compose up -d --build
-docker compose run --rm api python -m scripts.init_db --reset
-docker compose run --rm api python -m scripts.seed_demo
-docker compose ps                    # 六個服務都應該是 Up（db 會顯示 healthy）
+**直接看媒合結果（最快）**：把資料換成「申請已截止、全部審核完成」的情境。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Scenario matching    # macOS／Linux：bash setup.sh matching
 ```
 
-### 4. 開放連線
+1. 用 `admin` 登入 →「正式媒合」→「開始正式媒合」→ 查看品質報告 →「公布結果」。
+2. 到「分配狀態」挑一位學生的學號，用該學號登入，查看床位與室友、確認入住、填寫滿意度。
+3. 用 `dev` 登入 →「測試媒合」→ 產生模擬資料並執行，查看和隨機分配的比較。
 
-```bash
-sudo ufw allow 80/tcp                # 有啟用 ufw 防火牆時（WEB_PORT 改過就開對應的埠）
-hostname -I                          # 查伺服器 IP
-```
+**從申請開始**：重新執行不帶參數的 setup，用 `115000001` 邀請 `115000003` 組隊，再以 `115000003` 登入同意，最後由 `115000001` 送出申請、`admin` 審核。
 
-同網段的電腦打開 `http://<伺服器 IP>` 即可使用。所有服務都設了 `restart: unless-stopped`，**主機重開機後會自動啟動**。
+重新執行 setup 會**清空並重建**示範資料。停止服務用 `docker compose down`，連資料一起刪除用 `docker compose down -v`。
 
-### 5. 之後更新程式
-
-```bash
-cd dorm
-git pull
-docker compose up -d --build         # 資料庫資料會保留
-```
-
-### 6. 備份與還原資料庫
-
-```bash
-docker compose exec -T db pg_dump -U dorm dorm > backup_$(date +%F).sql       # 備份
-docker compose exec -T db psql -U dorm dorm < backup_2026-12-15.sql            # 還原到空資料庫
-```
-
-### 7.（選用）HTTPS
-
-校外要連線或需要 HTTPS 時，建議在前面再加一層反向代理（例如 Caddy 會自動申請憑證），或把憑證放進 `deploy/certs/` 並在 `deploy/nginx.conf` 加上 `listen 443 ssl` 區塊。Demo 用校內網路 HTTP 即可。
-
-### 8.（選用）用自己的網域：Cloudflare Tunnel
-
-不用開防火牆、不用固定 IP，HTTPS 由 Cloudflare 自動處理。cloudflared 以**獨立容器**跑在主機上（不屬於本專案），
-一條 tunnel 可以同時服務主機上的多個系統，任何一個系統重建都不會中斷 tunnel。
-
-1. Cloudflare 的 **Zero Trust → Networks → Tunnels → Create a tunnel**，類型選 **Cloudflared**，名稱用主機名稱（例如 `i3`）。
-2. 安裝說明頁的指令裡有 `--token eyJ...`，**複製 `eyJ` 開頭的那串**（不用照它的指令安裝）。
-3. **Public Hostname**：Subdomain `dorm`、Domain 選你的網域、Service Type `HTTP`、URL `localhost:80`。
-4. 在主機上建立 `~/cloudflared/docker-compose.yml`：
-   ```yaml
-   services:
-     cloudflared:
-       image: cloudflare/cloudflared:latest
-       restart: unless-stopped
-       network_mode: host          # 用主機網路，才能連到 localhost 上的各個服務
-       command: tunnel --no-autoupdate run
-       env_file: .env
-   ```
-   同一個資料夾的 `.env` 寫入 `TUNNEL_TOKEN=eyJ...`（`chmod 600 .env`），然後 `cd ~/cloudflared && docker compose up -d`。
-   `docker compose logs` 看到 `Registered tunnel connection` 就成功了。
-5. 登入頁不顯示 Demo 測試帳號。公開到網路上時，建議把 `backend/.env` 的 `MOCK_ADMIN_PASSWORD`、`MOCK_DEV_PASSWORD`
-   改成別人猜不到的密碼，再 `docker compose up -d --build`。
-
-之後同一台主機要再放其他系統，只要讓它用另一個埠跑起來，再到 Cloudflare 後台多加一筆 Public Hostname 指向 `localhost:<埠>`。
-
-## 五、常見問題
+### 常見問題
 
 | 狀況 | 處理 |
 |---|---|
-| `docker compose up` 說 80 埠被占用 | 在根目錄 `.env` 設 `WEB_PORT=8080`，改用 `http://<IP>:8080` |
-| 登入後一陣子被登出 | JWT 有效時間由 `backend/.env` 的 `JWT_EXPIRE_MINUTES` 控制（預設 240 分鐘） |
-| 想從頭重來 | `init_db --reset` 後重新 `seed_demo` |
-| 正式媒合按鈕不能按 | 看「執行前檢查」列出的原因：申請期限要先截止、不能有待審核申請、本學年度不能已公布 |
-| 測試媒合不能執行 | 每個學年度只能保留一個測試批次，先把上一個作廢 |
-| 看服務日誌 | `docker compose logs -f api`（或 worker、web） |
-| Windows 用 curl 送中文 JSON 失敗 | 命令列中文會被轉碼，改用 `/docs` 頁面或把 body 存成 UTF-8 檔再 `--data-binary @檔名` |
+| 顯示「Docker 沒有在執行」 | 開啟 Docker Desktop，等狀態變成 Engine running 再重試 |
+| 8000 埠被占用 | 先關閉占用的程式；8000 是後端 API 使用的埠 |
+| 5432 埠被占用（本機已有 PostgreSQL） | 在根目錄 `.env` 加一行 `DB_HOST_PORT=5433`，再執行一次 setup |
+| 「開始正式媒合」不能按 | 看畫面上的「執行前檢查」；通常是申請還沒截止，可改用上面的 `matching` 情境 |
+| 查看錯誤訊息 | `docker compose logs -f api`（媒合問題看 `worker`） |
+
+## 系統架構
+
+![系統架構圖](docs/diagrams/architecture.png)
+
+| 層級 | 技術 |
+|---|---|
+| 前端 | React 18、TypeScript、Vite |
+| 入口 | Nginx（託管前端、轉發 `/api`） |
+| 後端 | FastAPI、SQLAlchemy 2，分為 Controller／Service／Repository 三層 |
+| 背景工作 | Celery Worker／Beat、Redis（執行媒合、期限掃描） |
+| 資料庫 | PostgreSQL 16 |
+| 測試 | pytest、Vitest、Playwright、Locust |
+
+啟動後可在 <http://localhost:8000/docs> 查看並試用 API。
+
+### 設計重點
+
+- **媒合引擎是純函式庫**：不存取資料庫、不用亂數，因此可以單獨測試，也能用模擬資料重跑比較。流程是先檢查房型是否足夠，再安排隊伍、依相容度補滿房間、依志願選宿舍，最後以交換改良結果。
+- **正式與測試資料隔離**：測試媒合只寫入獨立的 `sim` schema，不會影響正式結果。
+- **併發安全**：申請與組隊會依固定順序鎖定學生資料列，並以部分唯一索引保證每人每學年只有一筆有效申請。
+- **可追溯**：審核、媒合、床位異動等操作都有紀錄，資料庫 trigger 禁止修改或刪除。
+- **登入可替換**：系統不存密碼，示範環境使用模擬的校內 Portal，保留串接學校單一登入的介面。
+
+演算法計分方式、文件與程式的對照見[實作說明](docs/實作說明.md)。
+
+## 測試
+
+| 類型 | 工具 | 結果 |
+|---|---|---|
+| 後端單元＋整合測試 | pytest | 154 項通過 |
+| 前端單元測試 | Vitest | 15 項通過 |
+| 功能測試個案（八大模組） | Playwright | 36 / 36 |
+| 跨角色流程與端對端測試（含手機尺寸） | Playwright | 全部通過 |
+| 壓力測試 | Locust | 300 人同時操作無失敗，P95 403 ms；400 人起開始逾時 |
+
+壓力測試取自文件 F（單機 Docker 環境，每級 3 次、每次 90 秒）。瓶頸是單一後端程序與資料庫連線池。文件 F 的自動化測試數量為合併前的統計，因此比上表少。
+
+```bash
+docker compose exec api pytest -q          # 後端全部測試，使用獨立的測試資料庫
+
+cd frontend                                # 前端測試，需要 Node.js 20 以上
+npm install
+npm test
+```
+
+<details>
+<summary>瀏覽器測試（需要 Python 3.12 以上）</summary>
+
+在專案根目錄執行，會另外啟動一套獨立環境（<http://localhost:8090>），不影響示範資料。請先跑過一次 setup。
+
+```bash
+pip install playwright
+python -m playwright install chromium
+docker compose -p dormtest -f docker-compose.yml -f e2e/docker-compose.test.yml up -d --build
+python e2e/ui_cases.py        # 36 個功能測試個案
+python e2e/flows.py           # 跨角色流程與端對端測試
+python e2e/mobile.py          # 手機尺寸
+docker compose -p dormtest -f docker-compose.yml -f e2e/docker-compose.test.yml down -v
+```
+
+截圖、錄影與結果會存到專案上一層的 `docs/F測試紀錄/`。
+
+</details>
+
+各段流程的錄影：
+[登入與學籍驗證](https://youtu.be/h5fOckDvPs4)、
+[組隊與申請](https://youtu.be/LsICnS0XI4A)、
+[審核與通知](https://youtu.be/GVHtvgZwy70)、
+[正式媒合與公布](https://youtu.be/ts6BA9D2PJo)、
+[確認床位與滿意度](https://youtu.be/qcnuD-TcaGY)、
+[測試媒合](https://youtu.be/JypvqYck1z8)、
+[後台管理](https://youtu.be/Rya8lPB1ads)、
+[手機版](https://youtube.com/shorts/ObLdyjGqyKw)
+
+## 專案結構
+
+<!-- tree-start -->
+```
+├─ backend/              FastAPI 後端
+│   ├─ app/              api、services（含 matching 媒合引擎）、repositories、models
+│   ├─ scripts/          建立資料表、示範資料、歷史資料
+│   ├─ tests/            單元與整合測試
+│   └─ requirements.txt  後端相依套件
+├─ frontend/             React 前端
+│   └─ package.json      前端相依套件
+├─ e2e/、loadtest/       瀏覽器測試、壓力測試
+├─ deploy/               Nginx 設定
+├─ docs/                 實作說明、部署說明、架構圖、ER 圖、循序圖
+├─ docker-compose.yml    db、redis、api、worker、beat、web 六個服務
+└─ setup.ps1、setup.sh   一鍵安裝
+```
+<!-- tree-end -->
+
+延伸閱讀：[開發指南](DEVELOPMENT.md)、[部署到伺服器](docs/DEPLOYMENT.md)、[技術文件索引](docs/README.md)
+
+## AI 協作
+
+文件與程式開發過程使用 Claude Code，初期文件也用過 Gemini 與 GitHub Copilot。AI 負責產出初版，由組員審查、修正並以測試驗證。[AGENTS.md](AGENTS.md) 是給 AI 的開發規則。

@@ -84,8 +84,10 @@ docker compose exec api pytest -v tests/integration/test_examples.py::test_team_
 
 | 種類 | 位置 | 說明 |
 |---|---|---|
-| 單元測試 | `backend/tests/test_engine.py`、`test_simulator.py` | 媒合引擎、驗證器、模擬器，不需要資料庫 |
+| 單元測試 | `backend/tests/test_*.py`、`backend/tests/unit/` | 媒合引擎、驗證器、模擬器與各分層，不需要資料庫 |
 | 整合測試 | `backend/tests/integration/` | 透過 API 測業務規則，使用**獨立的 `dorm_test` 資料庫**，不會動到你的 Demo 資料 |
+| 前端測試 | `frontend/src/__tests__/` | Vitest：`cd frontend && npm install && npm test` |
+| 瀏覽器測試、壓力測試 | `e2e/`、`loadtest/` | Playwright、Locust，在獨立的 `dormtest` 環境執行，步驟見 README「測試」 |
 
 ### 新增一個整合測試
 
