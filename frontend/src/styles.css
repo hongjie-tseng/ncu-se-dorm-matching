@@ -356,6 +356,8 @@ a { color: inherit; text-decoration: none; }
 .bed.me { background: #fff; color: var(--primary); border: 0; font-weight: 700; }
 .roommate { border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
 .mini-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+/* 長名稱的標籤（如興趣）在窄螢幕要能換行，避免撐寬版面 */
+.mini-tags .tag { max-width: 100%; height: auto; min-height: 24px; padding-block: 2px; line-height: 1.5; white-space: normal; }
 .countdown { display: flex; gap: 8px; }
 .cd-box { background: rgba(255, 255, 255, .16); border-radius: 12px; padding: 8px 10px; text-align: center; min-width: 54px; }
 .cd-box b { font-size: 22px; display: block; }
@@ -441,7 +443,7 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
   .sched-row { grid-template-columns: 36px 1fr; }
   .sched-row .input { grid-column: 1 / -1; }
   .param-row { grid-template-columns: 1fr 100px; }
-  .room-grid { grid-template-columns: repeat(3, 1fr); }
+  .room-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 }
 
 /* ===================================================================
@@ -449,7 +451,7 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
    =================================================================== */
 @media (max-width: 1100px) {
   .grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid.side, .grid.side-l { grid-template-columns: 1fr; }
+  .grid.side, .grid.side-l { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* 平板：側欄改抽屜 */
@@ -475,7 +477,7 @@ input[type="range"] { accent-color: var(--primary); width: 100%; }
 
 /* 手機 */
 @media (max-width: 639px) {
-  .grid.c2, .grid.c3 { grid-template-columns: 1fr; }
+  .grid.c2, .grid.c3 { grid-template-columns: minmax(0, 1fr); }
   .grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .card { padding: 18px; border-radius: 14px; }
   .table-wrap { margin: 0 -18px; }

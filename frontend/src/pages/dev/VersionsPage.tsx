@@ -22,10 +22,15 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
   const [draft, setDraft] = useState<Params>(sel?.parameters ?? DEFAULT_PARAMS);
   const [showJson, setShowJson] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ code: "", year });
+  const [form, setForm] = useState<{ code: string; year: number | null }>({ code: "", year: null });   // year 為 null 時採預設年度
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const toast = useToast();
+  // 當學年度已完成正式媒合時不可再套用新版本（文件 B 8.1），預設改為下一學年度
+  const published = useApi<{ published: boolean }>(`/stats/satisfaction?year=${year}`).data?.published ?? false;
+  const targetYear = form.year ?? (published ? year + 1 : year);
+  const openCreate = () => { setError(null); setForm({ code: "", year: null }); setCreating(true); };
+  const closeCreate = () => { setError(null); setCreating(false); };
 
   const pick = (id: number) => { setSelId(id); setDraft(versions.find((v) => v.version_id === id)!.parameters); setError(null); };
   const dirty = !!sel && JSON.stringify(draft) !== JSON.stringify(sel.parameters);
@@ -38,12 +43,12 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
     finally { setBusy(false); }
   };
   const save = () => act(() => put(`/dev/versions/${sel.version_id}`, draft), "參數已儲存");
-  const create = () => act(() => post<Version>("/dev/versions", { version_code: form.code.trim(), target_academic_year: form.year, parameters: draft }),
+  const create = () => act(() => post<Version>("/dev/versions", { version_code: form.code.trim(), target_academic_year: targetYear, parameters: draft }),
     `已建立版本 ${form.code.trim()}`, (r) => { setSelId((r as Version).version_id); setCreating(false); });
   if (!sel) {
     return (
       <>
-        <PageHead title="演算法版本" right={<button className="btn btn-primary" onClick={() => setCreating(true)}><Icon name="plus" size={18} />建立新版本</button>} />
+        <PageHead title="演算法版本" right={<button className="btn btn-primary" onClick={openCreate}><Icon name="plus" size={18} />建立新版本</button>} />
         <div className="card empty">尚未建立任何演算法版本</div>
       </>
     );
@@ -52,8 +57,8 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
   return (
     <>
       <PageHead title="演算法版本" desc="每個版本是一組媒合參數；正式媒合時整份參數會存入批次，確保結果可重現"
-        right={<button className="btn btn-primary" onClick={() => { setForm({ code: "", year }); setCreating(true); }}><Icon name="plus" size={18} />建立新版本</button>} />
-      {error && <div style={{ marginBottom: 16 }}><ErrorBox e={error} /></div>}
+        right={<button className="btn btn-primary" onClick={openCreate}><Icon name="plus" size={18} />建立新版本</button>} />
+      {error && !creating && <div style={{ marginBottom: 16 }}><ErrorBox e={error} /></div>}
 
       <div className="grid side-l">
         <div className="stack">
@@ -106,19 +111,21 @@ function VersionsView({ versions, DEFAULT_PARAMS, reload }: { versions: Version[
           ))}
           {sel.is_locked && !showJson && (
             <div className="row" style={{ marginTop: 16 }}>
-              <button className="btn btn-ghost" onClick={() => { setForm({ code: "", year }); setCreating(true); }}><Icon name="plus" size={18} />以此版本為基礎建立新版本</button>
+              <button className="btn btn-ghost" onClick={openCreate}><Icon name="plus" size={18} />以此版本為基礎建立新版本</button>
             </div>
           )}
         </div>
       </div>
 
       {creating && (
-        <Modal title="建立新版本" onClose={() => setCreating(false)}
-          actions={<><button className="btn btn-ghost" onClick={() => setCreating(false)}>取消</button><button className="btn btn-primary" disabled={!form.code.trim() || busy} onClick={create}>建立</button></>}>
+        <Modal title="建立新版本" onClose={closeCreate}
+          actions={<><button className="btn btn-ghost" onClick={closeCreate}>取消</button><button className="btn btn-primary" disabled={!form.code.trim() || busy} onClick={create}>建立</button></>}>
           新版本會複製 <b>{sel.version_code}</b> 目前畫面上的參數，建立後可再修改。新版本只適用於指定的學年度；正式媒合時，宿舍管理員可從適用該學年度的版本中選擇（預設為最新版本）。
           <div className="stack" style={{ marginTop: 14 }}>
             <div className="field"><label>版本代碼（20 字內）</label><input className="input" maxLength={20} placeholder="例如 v115.3" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></div>
-            <div className="field"><label>目標學年度</label><input className="input" type="number" value={form.year} onChange={(e) => setForm({ ...form, year: +e.target.value })} /></div>
+            <div className="field"><label>目標學年度</label><input className="input" type="number" value={targetYear} onChange={(e) => setForm({ ...form, year: +e.target.value })} />
+              {published && <span className="small muted">{year} 學年度已完成正式媒合，新版本請指定 {year + 1} 學年度以後。</span>}</div>
+            <ErrorBox e={error} />
           </div>
         </Modal>
       )}

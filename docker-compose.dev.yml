@@ -14,4 +14,4 @@ services:
   beat:
     volumes: ["./backend:/srv"]
   db:
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:${DB_HOST_PORT:-5432}:5432"]    # 本機已有 PostgreSQL 占用 5432 時，在根目錄 .env 設 DB_HOST_PORT=5433

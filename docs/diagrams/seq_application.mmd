@@ -1,4 +1,4 @@
-%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Noto Sans CJK TC, sans-serif", "fontSize": "15px"}, "sequence": {"mirrorActors": true, "messageAlign": "left", "actorMargin": 40, "wrap": true}}}%%
+%%{init: {"theme": "neutral", "themeVariables": {"fontFamily": "Noto Sans CJK TC, sans-serif", "fontSize": "15px"}, "sequence": {"mirrorActors": true, "messageAlign": "left", "actorMargin": 40, "wrap": false, "messageMargin": 24, "boxMargin": 8, "noteMargin": 8}}}%%
 sequenceDiagram
     autonumber
     actor U as 申請人<br/>(個人／隊長)
@@ -13,45 +13,74 @@ sequenceDiagram
 
     Note over U,DB: 【第一段】載入申請資格（JWT 與角色已由 Middleware 檢查）
     U->>FE: 進入住宿申請頁
-    FE->>C: GET /api/applications/eligibility
+    FE->>C: GET /api/applications/<br/>eligibility
     C->>SC: ensure_phase(year, 住宿申請)
     SC->>DB: 讀取 AnnualDeadline
-    SC-->>C: 期程（不在期間則拋 403）
+    SC-->>C: 期程
     C->>EL: applicant_role(student_id, year)
     EL->>DB: 查有效申請、所屬隊伍
-    EL-->>C: ('個人', None) 或 ('組隊', team)<br/>已有申請 409／隊伍待確認 409／非隊長 403
+    EL-->>C: ('個人', None) 或 ('組隊', team)
     C->>AP: dorm_options(gender)
-    AP->>DB: 同性別且啟用中的宿舍
+    AP->>DB: 查同性別且啟用中的宿舍
     AP-->>C: 宿舍選項
-    C-->>FE: 200 申請類型、宿舍選項、隱私告知
-    FE-->>U: 顯示告知與步驟式表單
+    alt 檢查全部通過
+        C-->>FE: 200 申請類型、<br/>宿舍選項、隱私告知
+        FE-->>U: 顯示告知與步驟式表單
+    else 任一 Service 拋出例外
+        C-->>FE: 403 不在期間、非隊長<br/>409 已有申請、隊伍待確認
+        FE-->>U: 顯示原因與處理方式
+    end
 
     Note over U,DB: 【第二段】送出申請：Controller 依序呼叫下列 Service，全部在同一個 Unit of Work 交易中
-    U->>FE: 排序 3 志願、7 題生活習慣、興趣、媒合偏好 → 送出
-    FE->>C: POST /api/applications（Pydantic 格式檢查，不合格 422）
-    rect rgb(255, 246, 220)
-        C->>SC: ensure_phase(year, 住宿申請)
-        SC-->>C: OK
-        C->>EL: lock_students([student_id])
-        EL->>DB: SELECT … FOR UPDATE（每位學生的互斥鎖）
-        C->>EL: applicant_role(student_id, year)（再次檢查）
-        EL-->>C: ('個人', None) 或 ('組隊', team)
-        opt 組隊申請
-            C->>TM: lock(team_id)
-            TM->>DB: SELECT TeamApplication FOR UPDATE
-            TM-->>C: team（須為「已成立」）
+    U->>FE: 排序 3 志願、7 題生活習慣、<br/>興趣、媒合偏好 → 送出
+    FE->>C: POST /api/applications
+    alt Pydantic 格式不合格或未勾選隱私告知
+        C-->>FE: 422 格式錯誤<br/>400 PRIVACY_NOT_ACK<br/>（不開交易）
+        FE-->>U: 標示錯誤欄位
+    else 檢查通過，開啟 Unit of Work
+        rect rgb(255, 246, 220)
+            C->>SC: ensure_phase(year, 住宿申請)
+            SC->>DB: 讀取 AnnualDeadline
+            SC-->>C: 期程
+            C->>EL: lock_students([student_id])
+            EL->>DB: SELECT … FOR UPDATE<br/>（每位學生的互斥鎖）
+            EL-->>C: OK
+            C->>EL: applicant_role(student_id, year)<br/>（再次檢查）
+            EL->>DB: 查有效申請、所屬隊伍
+            EL-->>C: ('個人', None) 或 ('組隊', team)
+            opt 組隊申請
+                C->>TM: lock(team_id)
+                TM->>DB: SELECT TeamApplication FOR UPDATE
+                TM-->>C: team（須為「已成立」）
+            end
+            C->>AP: validate_form(body, gender)
+            AP->>DB: 查同性別且啟用中的宿舍、<br/>興趣類別
+            AP-->>C: OK
+            C->>AP: create(student_id, team_id, year, body)
+            AP->>DB: INSERT DormApplication（待審核）<br/>＋ LifestylePreference ＋ 3×DormPreference ＋ DormInterest
+            DB-->>AP: OK<br/>（違反部分唯一索引 → 例外）
+            AP-->>C: application
+            opt 組隊申請
+                C->>NT: application_submitted(全體成員)
+                NT->>DB: INSERT Notification
+                NT-->>C: OK
+            end
+            alt 全部成功
+                C->>DB: COMMIT
+                DB-->>C: 已提交
+            else 任一步驟拋出例外
+                C->>DB: ROLLBACK（整批回復）
+                DB-->>C: 已回復
+            end
         end
-        C->>AP: validate_form(body, gender)
-        AP-->>C: OK（志願重複、選項不合法 → 400 並標示欄位）
-        C->>AP: create(student_id, team_id, year, body)
-        AP->>DB: INSERT DormApplication（待審核）<br/>＋ LifestylePreference ＋ 3×DormPreference ＋ DormInterest
-        DB-->>AP: OK（違反部分唯一索引 → 409）
-        AP-->>C: application
-        opt 組隊申請
-            C->>NT: application_submitted(全體成員)
-            NT->>DB: INSERT Notification
+        alt 已提交
+            C->>AP: get_owned(student_id, application_id)
+            AP->>DB: 查申請內容
+            AP-->>C: 申請內容
+            C-->>FE: 201 Created（申請內容）
+            FE-->>U: 申請已送出，狀態<br/>「待審核」，內容不可修改
+        else 已回復
+            C-->>FE: 403 不在申請期間<br/>409 已申請、隊伍狀態已變更<br/>400 志願重複或選項不合法
+            FE-->>U: 顯示原因，<br/>申請未建立
         end
-        C->>DB: COMMIT（任一步驟失敗 → 整批 ROLLBACK）
     end
-    C-->>FE: 201 Created（申請內容）
-    FE-->>U: 申請已送出，狀態「待審核」，內容不可修改

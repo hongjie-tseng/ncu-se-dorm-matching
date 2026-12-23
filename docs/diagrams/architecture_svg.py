@@ -115,8 +115,12 @@ box(45, 930, 1240, 50, "Repository 層（SQLAlchemy ORM）：所有 SQL 的唯�
 
 rect(1310, 380, 292, 300, "#fafafa", "#999", rx=8, dash="5,4")
 text(1322, 400, "非同步執行", 12, "bold", "start", "#666")
-box(1328, 416, 256, 68, "Celery Worker\n執行 run_matching\n（呼叫媒合作業套件）", "#fff")
+box(1328, 416, 256, 68, "Celery Worker\nMatchingTask：run_matching\nDeadlineScanTask：逾期掃描", "#fff")
 box(1420, 590, 168, 72, "Celery Beat\n（單一實例）\n逾期掃描、提醒", "#fff")
+
+# Worker → Service 層：背景任務以自己的 Unit of Work 呼叫「同一套」Service（實線）
+arrow(1328, 462, 1287, 500)
+text(1276, 504, "Worker 以自己的 Unit of Work 呼叫同一套 Service", 12, "normal", "end", "#444")
 
 # ---------------------------------------------------------------- 5 資料
 layer(20, 1025, 1600, 165, "資料與持久層", "#FDE7E7", "#B84040")
