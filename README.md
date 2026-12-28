@@ -1,6 +1,6 @@
 # 校園宿舍適性配對與室友媒合系統
 
-**🎬 系統 Demo 影片：<https://youtu.be/givslQGjyqc>**（完整流程：組隊 → 申請 → 審核 → 媒合 → 確認床位 → 滿意度分析）
+**🎬 系統 Demo 影片（YouTube 播放清單）：<https://youtube.com/playlist?list=PLd02rclABo0U&si=HRmfNp4dfmOnZiEm>**
 
 依學生的生活習慣、興趣與宿舍志願自動分配床位和室友的網頁系統，涵蓋「申請 → 媒合 → 確認 → 改善」的完整流程。
 國立中央大學 115 學年度軟體工程期末專案，第七組。
@@ -173,6 +173,7 @@ docker compose -p dormtest -f docker-compose.yml -f e2e/docker-compose.test.yml 
 [確認床位與滿意度](https://youtu.be/qcnuD-TcaGY)、
 [測試媒合](https://youtu.be/JypvqYck1z8)、
 [後台管理](https://youtu.be/Rya8lPB1ads)、
+[完整申請與媒合流程](https://youtu.be/givslQGjyqc)、
 [手機版](https://youtube.com/shorts/ObLdyjGqyKw)
 
 ## 專案結構
